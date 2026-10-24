@@ -72,6 +72,27 @@ public partial class App : Application
                 })
             );
         });
+        if (e.Args.Length == 2 && e.Args[0] == "--floating-check")
+        {
+            try
+            {
+                await FloatingWindowChecks.RunAsync(window, vm, e.Args[1]);
+            }
+            catch (Exception error)
+            {
+                System.IO.Directory.CreateDirectory(e.Args[1]);
+                await System.IO.File.WriteAllTextAsync(
+                    System.IO.Path.Combine(e.Args[1], "failure.txt"),
+                    error.ToString()
+                );
+                Environment.ExitCode = 1;
+            }
+            finally
+            {
+                window.ExitApplication();
+            }
+            return;
+        }
         await vm.RefreshAsync();
         if (e.Args.Length == 2 && e.Args[0] is "--ui-check" or "--ui-check-a")
         {

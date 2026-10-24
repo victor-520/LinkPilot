@@ -1,0 +1,123 @@
+<Window
+    x:Class="LinkPilot.FloatingTrafficWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="LinkPilot · 实时流量"
+    Width="460"
+    Height="56"
+    AllowsTransparency="True"
+    Background="Transparent"
+    FontFamily="Segoe UI"
+    FontSize="14"
+    Foreground="#EAF2FD"
+    ResizeMode="NoResize"
+    ShowActivated="False"
+    ShowInTaskbar="False"
+    Topmost="True"
+    UseLayoutRounding="True"
+    WindowStartupLocation="Manual"
+    WindowStyle="None">
+    <Border
+        Margin="4"
+        Padding="14,10"
+        Background="#F20E2031"
+        BorderBrush="#38536D"
+        BorderThickness="1"
+        CornerRadius="14"
+        Cursor="SizeAll"
+        MouseLeftButtonDown="DragOrRestore"
+        ToolTip="拖动移动 · 双击打开 LinkPilot · 右键更多操作">
+        <Border.ContextMenu>
+            <ContextMenu>
+                <MenuItem Click="RestoreMainWindow" Header="显示主窗口" />
+                <Separator />
+                <MenuItem Click="ExitApplication" Header="退出" />
+            </ContextMenu>
+        </Border.ContextMenu>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="24" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Path
+                Width="18"
+                Height="18"
+                AutomationProperties.Name="实时上传"
+                Data="M 9,16 L 9,2 M 3,8 L 9,2 15,8 M 3,17 L 15,17"
+                Stretch="Uniform"
+                Stroke="#3DB5FF"
+                StrokeEndLineCap="Round"
+                StrokeLineJoin="Round"
+                StrokeStartLineCap="Round"
+                StrokeThickness="1.8"
+                ToolTip="实时上传" />
+            <TextBlock
+                x:Name="UploadValue"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="实时上传"
+                FontWeight="SemiBold"
+                Text="{Binding Upload, Mode=OneWay}"
+                ToolTip="实时上传" />
+            <Border
+                Grid.Column="3"
+                Width="1"
+                Height="18"
+                Background="#38536D" />
+            <Path
+                Grid.Column="4"
+                Width="18"
+                Height="18"
+                AutomationProperties.Name="实时下载"
+                Data="M 9,2 L 9,15 M 3,9 L 9,15 15,9 M 3,18 L 15,18"
+                Stretch="Uniform"
+                Stroke="#51D6A0"
+                StrokeEndLineCap="Round"
+                StrokeLineJoin="Round"
+                StrokeStartLineCap="Round"
+                StrokeThickness="1.8"
+                ToolTip="实时下载" />
+            <TextBlock
+                x:Name="DownloadValue"
+                Grid.Column="6"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="实时下载"
+                FontWeight="SemiBold"
+                Text="{Binding Download, Mode=OneWay}"
+                ToolTip="实时下载" />
+            <Border
+                Grid.Column="7"
+                Width="1"
+                Height="18"
+                Background="#38536D" />
+            <Path
+                Grid.Column="8"
+                Width="18"
+                Height="18"
+                AutomationProperties.Name="总流量"
+                Data="M 2,4 C 2,0 16,0 16,4 C 16,8 2,8 2,4 L 2,14 C 2,18 16,18 16,14 L 16,4 M 2,9 C 2,13 16,13 16,9"
+                Stretch="Uniform"
+                Stroke="#B9A0FF"
+                StrokeLineJoin="Round"
+                StrokeThickness="1.8"
+                ToolTip="总流量 · 本次运行 / 当前整机统计范围" />
+            <TextBlock
+                x:Name="TotalValue"
+                Grid.Column="10"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="总流量"
+                FontWeight="SemiBold"
+                Text="{Binding Total, Mode=OneWay}"
+                ToolTip="总流量 · 本次运行 / 当前整机统计范围" />
+        </Grid>
+    </Border>
+</Window>

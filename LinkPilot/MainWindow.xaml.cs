@@ -6,7 +6,7 @@ using Forms = System.Windows.Forms;
 namespace LinkPilot;
 
 /// <summary>
-/// 主窗口及托盘生命周期；普通关闭保留后台运行，托盘退出时释放资源
+/// 主窗口、托盘及悬浮窗生命周期；普通关闭保留后台运行，真正退出时释放资源
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -32,7 +32,7 @@ public partial class MainWindow : Window
     private bool exitRequested;
 
     private bool? explanationBeforeShortLayout;
-
+    private FloatingTrafficWindow? floatingWindow;
     private WindowState restoredState = WindowState.Normal;
 
     public MainWindow()
@@ -84,6 +84,8 @@ public partial class MainWindow : Window
     internal void ExitApplication()
     {
         exitRequested = true;
+        floatingWindow?.CloseForExit();
+        floatingWindow = null;
         Application.Current.Shutdown();
     }
 
@@ -93,6 +95,7 @@ public partial class MainWindow : Window
     internal void RestoreFromTray()
     {
         var state = restoredState;
+        floatingWindow?.Hide();
         Show();
         WindowState = state;
         Activate();
@@ -100,6 +103,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        floatingWindow?.CloseForExit();
+        floatingWindow = null;
         tray.Visible = false;
         tray.Dispose();
         trayMenu.Dispose();
@@ -114,6 +119,7 @@ public partial class MainWindow : Window
         {
             e.Cancel = true;
             Hide();
+            ShowFloatingWindow();
         }
     }
 
@@ -121,7 +127,10 @@ public partial class MainWindow : Window
     {
         base.OnStateChanged(e);
         if (WindowState == WindowState.Minimized)
+        {
             Hide();
+            ShowFloatingWindow();
+        }
         else
             restoredState = WindowState;
     }
@@ -145,6 +154,17 @@ public partial class MainWindow : Window
             menu.PlacementTarget = button;
             menu.IsOpen = true;
         }
+    }
+
+    /// <summary>
+    /// 关闭与最小化共用同一小窗，绑定现有整机统计且保留拖动位置
+    /// </summary>
+    private void ShowFloatingWindow()
+    {
+        if (exitRequested || Dispatcher.HasShutdownStarted || DataContext is not MainViewModel vm)
+            return;
+        floatingWindow ??= new FloatingTrafficWindow(vm.Traffic, RestoreFromTray, ExitApplication);
+        floatingWindow.Show();
     }
 
     /// <summary>
