@@ -1,0 +1,853 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LinkPilot.Core;
+using Microsoft.Win32;
+
+namespace LinkPilot;
+
+public sealed class ActionCommand(Action<object?> action, Func<bool>? can = null) : ICommand
+{
+    public event EventHandler? CanExecuteChanged
+    {
+        add => CommandManager.RequerySuggested += value;
+        remove => CommandManager.RequerySuggested -= value;
+    }
+
+    public bool CanExecute(object? p) => can?.Invoke() ?? true;
+
+    public void Execute(object? p) => action(p);
+}
+
+public sealed class AppRow(SoftwareGroup app, string permission) : Observable
+{
+    private string trafficSpeed = "未开启监测";
+    private bool expanded;
+    private string uploadSpeed = "未开启监测";
+    private string downloadSpeed = "未开启监测";
+    public bool CanExpand => Components.Count > 1;
+    public IReadOnlyList<DiscoveredApp> Components => app.Components;
+    public string Connection => "未采集";
+    public string DownloadSpeed => downloadSpeed;
+    public SoftwareGroup Group => app;
+    public string Permission { get; } = permission;
+
+    /// <summary>
+    /// 当前软件的组件展开状态，独立于选中状态；仅保留在本次窗口会话中
+    /// </summary>
+    public bool IsExpanded
+    {
+        get => expanded;
+        set
+        {
+            var next = value && CanExpand;
+            if (expanded == next)
+                return;
+            expanded = next;
+            Notify();
+        }
+    }
+
+    public bool IsRunning => app.Running;
+    public string Name => app.Name;
+    public string Path => app.Path;
+    public ImageSource? Icon { get; } = LoadIcon(app.Path);
+    public Brush PermissionBrush =>
+        Permission == "部分允许" ? Brushes.Orange
+        : Permission.Contains("阻止") ? Brushes.IndianRed
+        : Brushes.LightSteelBlue;
+    public string Running => app.Running ? "● 正在运行" : "○ 未发现运行";
+    public string Summary => CanExpand ? $"包含 {Components.Count} 个关联程序" : "单一程序";
+    public string ToggleText => Permission == "本工具未限制" ? "禁止联网" : "允许联网";
+    public string TrafficSpeed => trafficSpeed;
+    public string UploadSpeed => uploadSpeed;
+
+    /// <summary>
+    /// 同步软件独立监测结果；无有效速率时不显示成零流量
+    /// </summary>
+    public void UpdateTraffic(SoftwareTrafficReading? reading, bool running)
+    {
+        var unavailable = running ? "等待有效采样" : "未开启监测";
+        uploadSpeed =
+            reading?.HasRate == true
+                ? TrafficViewModel.FormatBytes(reading.Upload) + "/s"
+                : unavailable;
+        downloadSpeed =
+            reading?.HasRate == true
+                ? TrafficViewModel.FormatBytes(reading.Download) + "/s"
+                : unavailable;
+        trafficSpeed =
+            reading?.HasRate == true
+                ? $"↑ {TrafficViewModel.FormatBytes(reading.Upload)}/s  ↓ {TrafficViewModel.FormatBytes(reading.Download)}/s"
+            : running ? "等待有效采样"
+            : "未开启监测";
+        Notify(nameof(TrafficSpeed));
+        Notify(nameof(UploadSpeed));
+        Notify(nameof(DownloadSpeed));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
+
+    private static ImageSource? LoadIcon(string path)
+    {
+        var info = new ShellFileInfo();
+        if (
+            SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<ShellFileInfo>(), 0x100 | 0x1)
+                == IntPtr.Zero
+            || info.Icon == IntPtr.Zero
+        )
+            return null;
+        try
+        {
+            var image = Imaging.CreateBitmapSourceFromHIcon(
+                info.Icon,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions()
+            );
+            image.Freeze();
+            return image;
+        }
+        finally
+        {
+            DestroyIcon(info.Icon);
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(
+        string path,
+        uint attributes,
+        ref ShellFileInfo info,
+        uint size,
+        uint flags
+    );
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShellFileInfo
+    {
+        public IntPtr Icon;
+        public int Index;
+        public uint Attributes;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string Display;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string Type;
+    }
+}
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected void Notify([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new(name));
+}
+
+public sealed class MainViewModel : Observable, IDisposable
+{
+    public TrafficViewModel Traffic { get; } = new();
+    private readonly ConfigStore store = new();
+    private readonly DispatcherTimer timer;
+    private readonly ControlChannel control = new();
+    private bool applying;
+    private bool busy;
+    private Configuration configuration = new();
+    private Policy active = new();
+    private List<SoftwareGroup> discovered = [];
+    private bool lastApplyFailed;
+    private DateTimeOffset lastScan;
+    private bool scanFailed;
+    private bool scanning;
+    private string search = "",
+        filter = "全部软件",
+        status = "正在扫描…",
+        page = "网络控制";
+
+    private bool startupSettingsAvailable;
+    private bool startWithWindows;
+    private string trafficPage = "软件流量";
+
+    public MainViewModel()
+    {
+        SoftwareTraffic = new(() => discovered);
+        SoftwareTraffic.Updated += UpdateAppTraffic;
+        try
+        {
+            startWithWindows = StartupSettings.IsEnabled();
+            startupSettingsAvailable = true;
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(
+                "无法读取开机自启动设置：" + error.Message,
+                "LinkPilot",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error
+            );
+        }
+        AppsView = CollectionViewSource.GetDefaultView(Apps);
+        AppsView.Filter = o =>
+            o is AppRow row
+            && (
+                row.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase)
+                || row.Components.Any(x =>
+                    x.Path.Contains(Search, StringComparison.OrdinalIgnoreCase)
+                    || x.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase)
+                )
+            )
+            && (
+                Filter == "全部软件"
+                || Filter == "正在运行" && row.Running.Contains("正在")
+                || Filter == "已阻止" && row.Permission != "本工具未限制"
+                || Filter == "未限制" && row.Permission == "本工具未限制"
+            );
+        AppsView.CollectionChanged += (_, _) => NotifyNetworkEmptyState();
+        try
+        {
+            configuration = store.Load();
+        }
+        catch (Exception e)
+        {
+            configurationHealthy = false;
+            Status = "配置读取失败，已禁用写操作并保留原文件：" + e.Message;
+            MessageBox.Show(Status);
+        }
+        Refresh = new ActionCommand(async _ => await RefreshAsync(), () => !busy);
+        Add = new ActionCommand(
+            async _ =>
+            {
+                try
+                {
+                    var dialog = new OpenFileDialog
+                    {
+                        Filter = "可执行程序|*.exe",
+                        CheckFileExists = true,
+                    };
+                    if (dialog.ShowDialog() == true)
+                    {
+                        configuration.Manual.Add(Policy.Normalize(dialog.FileName));
+                        store.Save(configuration);
+                        await RefreshAsync();
+                    }
+                }
+                catch (Exception e)
+                {
+                    Status = "添加失败：" + e.Message;
+                    MessageBox.Show(Status);
+                }
+            },
+            () => !busy && configurationHealthy
+        );
+        AllowAll = new ActionCommand(async _ => await ApplyAsync(new(), true), () => !busy);
+        BlockAll = new ActionCommand(
+            async _ => await ApplyAsync(new() { Mode = "all" }, true),
+            () => !busy
+        );
+        Restore = new ActionCommand(
+            async _ =>
+            {
+                if (configuration.Previous is { } previous)
+                    await ApplyAsync(previous.Copy(), true);
+            },
+            () => !busy && configuration.Previous != null
+        );
+        ExitExclusive = new ActionCommand(
+            async _ => await ApplyAsync(configuration.ExclusiveBaseline?.Copy() ?? new(), true),
+            () => !busy && active.Mode == "exclusive"
+        );
+        ApplySaved = new ActionCommand(
+            async _ => await ApplyAsync(configuration.Desired.Copy(), false),
+            () => !busy && configurationHealthy
+        );
+        Toggle = new ActionCommand(
+            async p =>
+            {
+                if (p is AppRow row)
+                {
+                    var next = active.SetSoftware(row.Group, row.Permission == "本工具未限制");
+                    await ApplyAsync(next, false);
+                }
+            },
+            () => !busy && active.Mode is "custom" or "all"
+        );
+        Exclusive = new ActionCommand(
+            async p =>
+            {
+                if (p is AppRow row)
+                    await ApplyAsync(active.OnlySoftware(row.Group), true);
+            },
+            () => !busy
+        );
+        Navigate = new ActionCommand(p => Page = p?.ToString() ?? "网络控制");
+        SetFilter = new ActionCommand(p => Filter = p?.ToString() ?? "全部软件");
+        SetTrafficPage = new ActionCommand(p => TrafficPage = p?.ToString() ?? "软件流量");
+        ShowPaths = new ActionCommand(p =>
+        {
+            if (p is AppRow row)
+                MessageBox.Show(
+                    string.Join("\n\n", row.Components.Select(x => x.Name + "\n" + x.Path)),
+                    row.Name + " · 组件路径",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information
+                );
+        });
+        timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        timer.Tick += async (_, _) =>
+        {
+            if (!busy)
+                await CheckAsync();
+        };
+        timer.Start();
+    }
+
+    public ICommand Add { get; }
+    public ICommand AllowAll { get; }
+    public ICommand ApplySaved { get; }
+    private bool configurationHealthy = true;
+    public ICollectionView AppsView { get; }
+    public ICommand BlockAll { get; }
+    public string ConfigurationPath => store.FilePath;
+    public string ControlHeading =>
+        !configurationHealthy ? "配置读取失败，已禁用写操作"
+        : applying ? "正在应用配置…"
+        : lastApplyFailed ? "网络操作未完成"
+        : control.Connected ? "当前模式 · " + Mode
+        : HasSavedPolicy ? "已保存配置尚未应用"
+        : "控制会话未启用";
+
+    public string ControlHint =>
+        applying ? "等待管理员授权及规则核对完成"
+        : HasControlError ? Status
+        : control.Connected ? "规则已由本工具核对；退出程序将释放限制"
+        : "完成管理员授权后生效";
+
+    public Visibility ControlVisibility =>
+        Page == "网络控制" ? Visibility.Visible : Visibility.Collapsed;
+
+    public string Count => $"{Apps.Count} 款软件";
+    public ICommand Exclusive { get; }
+    public ICommand ExitExclusive { get; }
+    public string Filter
+    {
+        get => filter;
+        set
+        {
+            filter = value;
+            Notify();
+            AppsView.Refresh();
+        }
+    }
+
+    public bool HasControlError => !configurationHealthy || lastApplyFailed;
+    public bool HasSavedPolicy =>
+        configuration.Desired.Mode != "custom"
+        || configuration.Desired.Blocked.Count != 0
+        || configuration.Desired.Allowed.Count != 0
+        || configuration.Desired.SoftwareRules.Count != 0;
+
+    public Visibility InfoVisibility =>
+        Page is "网络控制" or "流量统计" or "设置" ? Visibility.Collapsed : Visibility.Visible;
+
+    public bool IsExclusive => control.Connected && active.Mode == "exclusive";
+    public Visibility MachineTrafficVisibility =>
+        TrafficPage == "整机流量" ? Visibility.Visible : Visibility.Collapsed;
+
+    public string Mode =>
+        !control.Connected
+            ? "未启用"
+            : active.Mode switch
+            {
+                "exclusive" => "严格独占",
+                "all" => active.Allowed.Count == 0
+                && !active.SoftwareRules.Any(x => !x.Blocked && x.Paths.Count != 0)
+                    ? "全部阻止"
+                    : $"全部阻止 · {Apps.Count(x => x.Permission == "本工具未限制")} 款软件未限制",
+                _ => "自定义规则",
+            };
+
+    public ICommand Navigate { get; }
+    public string NetworkEmptyDetail =>
+        scanFailed ? Status
+        : scanning ? "正在读取已登记软件和进程，请稍候。"
+        : Search.Length != 0 || Filter != "全部软件" ? "尝试清空搜索，或切换至全部软件。"
+        : "可以刷新列表，或手动添加 EXE。";
+
+    public string NetworkEmptyHeading =>
+        scanning ? "正在扫描软件…"
+        : scanFailed ? "软件扫描失败"
+        : Search.Length != 0 || Filter != "全部软件" ? "没有匹配的软件"
+        : "尚未发现软件";
+
+    public bool NetworkHasVisibleRows => !AppsView.IsEmpty;
+    public string OperationLogPath => System.IO.Path.Combine(store.DirectoryPath, "operations.log");
+    public string Page
+    {
+        get => page;
+        set
+        {
+            page = value;
+            Notify();
+            Notify(nameof(InfoVisibility));
+            Notify(nameof(ControlVisibility));
+            Notify(nameof(TrafficVisibility));
+            Notify(nameof(SettingsVisibility));
+            Notify(nameof(PageInfo));
+            Notify(nameof(PageSubtitle));
+        }
+    }
+
+    public string PageInfo =>
+        Page switch
+        {
+            "规则管理" =>
+                $"当前生效模式：{Mode}\n已保存模式：{configuration.Desired.Mode}\n已保存软件规则：{configuration.Desired.SoftwareRules.Count}\n旧版按路径阻止：{configuration.Desired.Blocked.Count}\n旧版按路径放行：{configuration.Desired.Allowed.Count}\n\n快照：{(configuration.Previous == null ? "无" : "可恢复")}\n配置：{store.FilePath}\n日志：{store.DirectoryPath}\\operations.log\n\n软件规则在后续扫描中自动更新已确认归属的组件；更新成功前仍使用上一次已生效成员。旧规则部分允许时，点击允许或禁止可统一整组。\n重启后点击“应用已保存配置”并完成 UAC，才重新启用过滤。退出程序会释放本工具全部动态规则。",
+            _ =>
+                "控制范围与限制\n\n一款软件一行，允许、禁止和仅此软件统一控制已确认归属的组件。点击软件左侧箭头展开或折叠组件；扫描安装登记、应用包、服务、进程和保存路径，并定向扫描已配置软件的专属目录，不遍历整块磁盘。\n\n有软件规则的控制会话约每 15 秒扫描一次，新组件在发现并应用成功后继承规则，存在扫描间隔。未登记或归属不明确的程序单独显示，不按名称或进程父子关系强行合并。\n\n管理员控制会话会读取受保护组件；Clash 服务副本经二进制身份确认后与主软件关联。全禁存在放行软件或处于独占时，仅允许 DNS 服务向 TCP/UDP 53 端口发起查询；纯全禁仍阻止 DNS。共享 VPN、其他系统服务仍受限制。允许仅表示本工具未阻止，仍服从系统策略。\n\n实际连接状态尚未采集；进程运行、规则权限和连接状态互不等同。控制新连接，已有连接和第三方驱动行为需单独验收。",
+        };
+
+    public string PageSubtitle =>
+        Page switch
+        {
+            "网络控制" => "按软件统一管理联网权限",
+            "流量统计" => "分清采集范围，查看可归属的软件流量",
+            "规则管理" => "核对生效模式、保存配置与恢复入口",
+            _ => "管理启动偏好，了解控制范围与限制",
+        };
+
+    public ICommand Refresh { get; }
+    public ICommand Restore { get; }
+    public string RunningCount => $"{discovered.Count(x => x.Running)} 款运行中";
+    public int RunningSoftwareCount => discovered.Count(x => x.Running);
+    public string SavedMode =>
+        configuration.Desired.Mode switch
+        {
+            "exclusive" => "严格独占",
+            "all" => "全部阻止及例外",
+            _ => "自定义规则",
+        };
+
+    public int SavedRuleCount => configuration.Desired.SoftwareRules.Count;
+    public string Search
+    {
+        get => search;
+        set
+        {
+            search = value;
+            Notify();
+            AppsView.Refresh();
+        }
+    }
+
+    public AppRow? Selected { get; set; }
+    public bool SessionConnected => control.Connected;
+    public string SessionState => control.Connected ? "控制会话已连接" : "控制会话未启用";
+    public ICommand SetFilter { get; }
+    public Visibility SettingsVisibility =>
+        Page == "设置" ? Visibility.Visible : Visibility.Collapsed;
+
+    public ICommand SetTrafficPage { get; }
+    public ICommand ShowPaths { get; }
+    public string SnapshotState =>
+        configuration.Previous == null ? "暂无可恢复快照" : "可恢复上次配置";
+
+    public int SoftwareCount => Apps.Count;
+    public SoftwareTrafficViewModel SoftwareTraffic { get; }
+    public Visibility SoftwareTrafficVisibility =>
+        TrafficPage == "软件流量" ? Visibility.Visible : Visibility.Collapsed;
+
+    public bool StartupSettingsAvailable => startupSettingsAvailable;
+
+    /// <summary>
+    /// 修改后立即保存当前用户的登录启动项；失败时回读实际状态并显示错误
+    /// </summary>
+    public bool StartWithWindows
+    {
+        get => startWithWindows;
+        set
+        {
+            if (startWithWindows == value || !startupSettingsAvailable)
+                return;
+            try
+            {
+                StartupSettings.SetEnabled(value);
+                startWithWindows = value;
+                Status = value
+                    ? "已开启开机自启动，下次登录 Windows 时生效。"
+                    : "已关闭开机自启动。";
+            }
+            catch (Exception error)
+            {
+                try
+                {
+                    startWithWindows = StartupSettings.IsEnabled();
+                }
+                catch
+                {
+                    startupSettingsAvailable = false;
+                    Notify(nameof(StartupSettingsAvailable));
+                }
+                Status = "开机自启动设置失败：" + error.Message;
+                MessageBox.Show(Status, "LinkPilot", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            Notify();
+        }
+    }
+
+    public string Status
+    {
+        get => status;
+        private set
+        {
+            status = value;
+            Notify();
+        }
+    }
+
+    public ICommand Toggle { get; }
+    public ObservableCollection<AppRow> Apps { get; } = [];
+
+    /// <summary>
+    /// 仅切换流量展示范围，保留各自采集状态，不自动提权或启动监测
+    /// </summary>
+    public string TrafficPage
+    {
+        get => trafficPage;
+        set
+        {
+            if (trafficPage == value)
+                return;
+            trafficPage = value;
+            Notify();
+            Notify(nameof(SoftwareTrafficVisibility));
+            Notify(nameof(MachineTrafficVisibility));
+        }
+    }
+    public Visibility TrafficVisibility =>
+        Page == "流量统计" ? Visibility.Visible : Visibility.Collapsed;
+
+    public void Dispose()
+    {
+        timer.Stop();
+        Traffic.Dispose();
+        SoftwareTraffic.Updated -= UpdateAppTraffic;
+        SoftwareTraffic.Dispose();
+        control.Dispose();
+    }
+
+    public async Task RefreshAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        scanning = true;
+        scanFailed = false;
+        NotifyNetworkEmptyState();
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            var result = await ScanAsync();
+            Rebuild();
+            if (result.Incomplete.Count != 0)
+                Status = "部分软件组件无法完整读取，保留原规则，请检查目录权限。";
+            else if (control.Connected && active.SoftwareRules.Count != 0)
+                await SynchronizeAsync();
+            else
+                Status =
+                    $"已发现 {Apps.Count} 款软件、{result.Apps.Count} 个程序；{result.Skipped} 个来源不可读取或无效。";
+        }
+        catch (Exception e)
+        {
+            scanFailed = true;
+            Status = "扫描失败：" + e.Message;
+        }
+        finally
+        {
+            scanning = false;
+            NotifyNetworkEmptyState();
+            busy = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private async Task ApplyAsync(Policy next, bool global)
+    {
+        if (!configurationHealthy)
+        {
+            MessageBox.Show("配置文件读取失败，请备份并修复配置后重启。当前禁止写操作。");
+            return;
+        }
+        if (
+            next.Mode == "exclusive"
+            && new[] { "svchost", "system", "services", "lsass", "wininit", "winlogon" }.Contains(
+                Path.GetFileNameWithoutExtension(next.Target)?.ToLowerInvariant()
+            )
+        )
+        {
+            MessageBox.Show("共享系统宿主不能作为单个服务独占放行。");
+            return;
+        }
+        if (
+            global
+            && MessageBox.Show(
+                "此操作可能立即断开其他应用、DNS、VPN 和远程会话。将先保存快照。\n严格独占下目标程序也可能因系统服务受限而无法联网。\n退出 LinkPilot 会释放本工具限制。是否执行？",
+                "确认全局网络操作",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning
+            ) != MessageBoxResult.Yes
+        )
+            return;
+        busy = true;
+        applying = true;
+        lastApplyFailed = false;
+        NotifyControlPresentation();
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            if (next.SoftwareRules.Count != 0)
+            {
+                var session = await control.SendAsync(null, true);
+                if (!session.Ok)
+                    throw new IOException(session.Message);
+                var result = await ScanAsync(next.SoftwareRules.Select(x => x.Installation()));
+                if (result.Incomplete.Count != 0)
+                    throw new IOException(
+                        "软件组件发现不完整，未修改网络规则。请检查软件目录权限后重试。"
+                    );
+                next = next.Reconcile(discovered);
+                if (next.Mode == "exclusive" && next.ExclusivePaths.Count == 0)
+                    throw new IOException("目标软件已不可发现，未启用独占。");
+            }
+            if (global)
+                configuration.Previous = active.Copy();
+            if (next.Mode == "exclusive" && active.Mode != "exclusive")
+                configuration.ExclusiveBaseline = active.Copy();
+            store.Save(configuration);
+            store.Log("请求 " + System.Text.Json.JsonSerializer.Serialize(next));
+            var reply = await control.SendAsync(next, true);
+            if (!reply.Ok)
+                throw new InvalidOperationException(reply.Message);
+            active = next.Copy();
+            configuration.Desired = next.Copy();
+            store.Save(configuration);
+            store.Log("成功 " + reply.Message);
+            Status = reply.Message;
+        }
+        catch (Exception e)
+        {
+            lastApplyFailed = true;
+            Status = "操作失败：" + e.Message;
+            try
+            {
+                store.Log(Status);
+            }
+            catch { }
+            if (!control.Connected)
+                active = new();
+            MessageBox.Show(Status, "LinkPilot", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            applying = false;
+            Rebuild();
+            busy = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private async Task CheckAsync()
+    {
+        busy = true;
+        try
+        {
+            var reply = await control.SendAsync(null, false);
+            if (!reply.Ok)
+            {
+                control.Dispose();
+                Status = "规则核对失败，已断开控制会话：" + reply.Message;
+            }
+            if (
+                !control.Connected
+                && (
+                    active.Mode != "custom"
+                    || active.Blocked.Count != 0
+                    || active.SoftwareRules.Count != 0
+                )
+            )
+            {
+                active = new();
+                Rebuild();
+            }
+            if (
+                control.Connected
+                && active.SoftwareRules.Count != 0
+                && DateTimeOffset.UtcNow - lastScan >= TimeSpan.FromSeconds(15)
+            )
+            {
+                var result = await ScanAsync();
+                if (result.Incomplete.Count == 0)
+                    await SynchronizeAsync();
+                else
+                    Status = "软件组件发现不完整，保留上次已生效规则。";
+                Rebuild();
+            }
+            Notify(nameof(SessionState));
+            Notify(nameof(Mode));
+            NotifyControlPresentation();
+        }
+        catch (Exception e)
+        {
+            if (!control.Connected)
+                active = new();
+            Status = "会话核对失败：" + e.Message;
+            Rebuild();
+        }
+        finally
+        {
+            busy = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>
+    /// 会话连接与保存意图分别展示；连接变化后同步提示及条件操作入口
+    /// </summary>
+    private void NotifyControlPresentation()
+    {
+        Notify(nameof(SessionConnected));
+        Notify(nameof(IsExclusive));
+        Notify(nameof(ControlHeading));
+        Notify(nameof(ControlHint));
+        Notify(nameof(HasControlError));
+        Notify(nameof(SavedMode));
+        Notify(nameof(SavedRuleCount));
+        Notify(nameof(SnapshotState));
+    }
+
+    /// <summary>
+    /// 将扫描与本地筛选的空结果分别解释，不以空表格冒充扫描失败
+    /// </summary>
+    private void NotifyNetworkEmptyState()
+    {
+        Notify(nameof(NetworkHasVisibleRows));
+        Notify(nameof(NetworkEmptyHeading));
+        Notify(nameof(NetworkEmptyDetail));
+    }
+
+    private void Rebuild()
+    {
+        var selectedId = Selected?.Group.Id;
+        var expandedIds = Apps.Where(x => x.IsExpanded)
+            .Select(x => x.Group.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Apps.Clear();
+        foreach (var app in discovered)
+        {
+            Apps.Add(
+                new(app, active.Permission(app)) { IsExpanded = expandedIds.Contains(app.Id) }
+            );
+        }
+        Selected = Apps.FirstOrDefault(x => x.Group.Id == selectedId);
+        UpdateAppTraffic();
+        Notify(nameof(Selected));
+        Notify(nameof(Count));
+        Notify(nameof(RunningCount));
+        Notify(nameof(Mode));
+        Notify(nameof(SessionState));
+        Notify(nameof(PageInfo));
+        Notify(nameof(SoftwareCount));
+        Notify(nameof(RunningSoftwareCount));
+        NotifyControlPresentation();
+    }
+
+    /// <summary>
+    /// 后台发现软件与组件；附加安装信息用于首次整组操作，读取期间不改变实际网络规则
+    /// </summary>
+    private async Task<ScanResult> ScanAsync(IEnumerable<SoftwareInstallation>? additional = null)
+    {
+        var policies = new[] { configuration.Desired, active };
+        var definitions = policies
+            .SelectMany(x => x.SoftwareRules)
+            .Select(x => x.Installation())
+            .Concat(additional ?? [])
+            .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.Last())
+            .ToList();
+        var saved = configuration
+            .Manual.Concat(
+                policies.SelectMany(x =>
+                    x.Blocked.Concat(x.Allowed)
+                        .Concat(x.ExclusivePaths)
+                        .Concat(x.SoftwareRules.SelectMany(r => r.Paths))
+                        .Concat(x.Target == null ? [] : new[] { x.Target })
+                )
+            )
+            .ToList();
+        var privileged = control.Connected;
+        var scanning = privileged
+            ? control.ScanAsync(saved, definitions)
+            : Task.Run(() => Scanner.Scan(saved, definitions));
+        // 控制进程在 25 秒无请求后释放动态会话；目录扫描期间继续只读心跳，避免扫描拖慢时意外释放规则。
+        while (!scanning.IsCompleted)
+        {
+            if (await Task.WhenAny(scanning, Task.Delay(TimeSpan.FromSeconds(5))) == scanning)
+                break;
+            if (!privileged && control.Connected)
+            {
+                var heartbeat = await control.SendAsync(null, false);
+                if (!heartbeat.Ok)
+                    throw new IOException(heartbeat.Message);
+            }
+        }
+        var result = await scanning;
+        discovered = result.Software;
+        lastScan = DateTimeOffset.UtcNow;
+        return result;
+    }
+
+    private async Task SynchronizeAsync()
+    {
+        var next = active.Reconcile(discovered);
+        if (
+            System.Text.Json.JsonSerializer.Serialize(next)
+            == System.Text.Json.JsonSerializer.Serialize(active)
+        )
+            return;
+        var reply = await control.SendAsync(next, false);
+        if (!reply.Ok || !control.Connected)
+            throw new InvalidOperationException(reply.Message);
+        active = next;
+        configuration.Desired = next.Copy();
+        store.Save(configuration);
+        store.Log("软件组件自动更新 " + System.Text.Json.JsonSerializer.Serialize(next));
+        Status = "软件组件已更新；" + reply.Message;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// 将独立采集的软件速率同步到网络控制列表，保持网络规则与监测生命周期分离
+    /// </summary>
+    private void UpdateAppTraffic()
+    {
+        var readings = SoftwareTraffic.Readings.ToDictionary(
+            x => x.Id,
+            StringComparer.OrdinalIgnoreCase
+        );
+        foreach (var row in Apps)
+        {
+            readings.TryGetValue(row.Group.Id, out var reading);
+            row.UpdateTraffic(reading, SoftwareTraffic.IsRunning);
+        }
+    }
+}

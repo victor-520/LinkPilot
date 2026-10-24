@@ -1,0 +1,210 @@
+using System.Diagnostics;
+using Microsoft.Diagnostics.Tracing.Parsers;
+using Microsoft.Diagnostics.Tracing.Session;
+
+namespace LinkPilot.Core;
+
+/// <summary>
+/// 管理员只读采集 TCP/UDP 的 IPv4/IPv6 收发事件；仅持有本工具随机命名的 ETW 会话
+/// </summary>
+public sealed class ProcessTrafficCollector : IDisposable
+{
+    private readonly object gate = new();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Dictionary<string, ProcessTrafficCounter> counters = new(
+        StringComparer.OrdinalIgnoreCase
+    );
+    private readonly Dictionary<int, (Process Process, string Path, DateTime Started)> processes =
+    [];
+    private readonly Task processing;
+    private readonly TraceEventSession session;
+    private DateOnly date = DateOnly.FromDateTime(DateTime.Now);
+    private string? failure;
+    private long unattributed;
+
+    public ProcessTrafficCollector()
+    {
+        session = new TraceEventSession(
+            "LinkPilot-Traffic-" + Guid.NewGuid().ToString("N"),
+            TraceEventSessionOptions.NoRestartOnCreate
+        );
+        try
+        {
+            session.EnableKernelProvider(
+                KernelTraceEventParser.Keywords.NetworkTCPIP
+                    | KernelTraceEventParser.Keywords.Process
+            );
+            var kernel = session.Source.Kernel;
+            kernel.ProcessStart += e => Forget(e.ProcessID);
+            kernel.ProcessStop += e => Forget(e.ProcessID);
+            kernel.TcpIpSend += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
+            kernel.TcpIpRecv += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
+            kernel.TcpIpSendIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
+            kernel.TcpIpRecvIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
+            kernel.UdpIpSend += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
+            kernel.UdpIpRecv += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
+            kernel.UdpIpSendIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
+            kernel.UdpIpRecvIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
+            processing = Task.Factory.StartNew(
+                () =>
+                {
+                    try
+                    {
+                        session.Source.Process();
+                    }
+                    catch (Exception error)
+                    {
+                        lock (gate)
+                            failure = error.Message;
+                    }
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default
+            );
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 复制当日事件累计；ETW 停止或失败时明确失败，不返回伪造零速率
+    /// </summary>
+    /// <returns>路径计数、未归属字节和内核报告的丢事件数</returns>
+    public ProcessTrafficSnapshot Capture()
+    {
+        var lost = session.EventsLost;
+        lock (gate)
+        {
+            if (failure != null || processing.IsCompleted)
+                throw new IOException("软件流量采集已停止：" + (failure ?? "事件处理线程已退出。"));
+            var now = DateTimeOffset.Now;
+            ResetDate(now.LocalDateTime);
+            return new(
+                true,
+                "正在采集",
+                now,
+                clock.Elapsed.TotalSeconds,
+                counters.Values.ToArray(),
+                unattributed,
+                lost,
+                session.SessionName
+            );
+        }
+    }
+
+    /// <summary>
+    /// 停止本工具会话并等待消费者结束，不停止其他监测工具的会话
+    /// </summary>
+    public void Dispose()
+    {
+        try
+        {
+            session.Stop();
+            processing.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            session.Dispose();
+            foreach (var entry in processes.Values)
+                entry.Process.Dispose();
+            processes.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 进程生命周期发生变化时丢弃路径缓存，避免 PID 重用沿用旧路径
+    /// </summary>
+    private void Forget(int pid)
+    {
+        if (processes.Remove(pid, out var entry))
+            entry.Process.Dispose();
+    }
+
+    /// <summary>
+    /// 将事件归入已确认路径；仅计当前本地日期，不补算启动前或跨日延迟事件
+    /// </summary>
+    private void Record(int pid, DateTime timestamp, int size, bool received)
+    {
+        if (size <= 0)
+            return;
+        var path = Resolve(pid, timestamp);
+        lock (gate)
+        {
+            ResetDate(DateTime.Now);
+            if (DateOnly.FromDateTime(timestamp) != date)
+                return;
+            if (path == null)
+            {
+                unattributed += size;
+                return;
+            }
+            counters.TryGetValue(path, out var old);
+            counters[path] = new(
+                path,
+                (old?.Received ?? 0) + (received ? size : 0),
+                (old?.Sent ?? 0) + (received ? 0 : size)
+            );
+        }
+    }
+
+    /// <summary>
+    /// 本地日期变化时清空当天事件累计，路径身份缓存可继续复用
+    /// </summary>
+    private void ResetDate(DateTime now)
+    {
+        var today = DateOnly.FromDateTime(now);
+        if (date == today)
+            return;
+        date = today;
+        counters.Clear();
+        unattributed = 0;
+    }
+
+    /// <summary>
+    /// 核对进程存活和启动时间；进程已退出、受保护或无法确认时不猜测软件身份
+    /// </summary>
+    private string? Resolve(int pid, DateTime timestamp)
+    {
+        try
+        {
+            if (processes.TryGetValue(pid, out var entry))
+            {
+                if (!entry.Process.HasExited)
+                    return timestamp.ToUniversalTime() >= entry.Started ? entry.Path : null;
+                Forget(pid);
+            }
+            var process = Process.GetProcessById(pid);
+            try
+            {
+                var started = process.StartTime.ToUniversalTime();
+                var path = process.MainModule?.FileName;
+                if (timestamp.ToUniversalTime() < started || string.IsNullOrEmpty(path))
+                    return null;
+                if (processes.Count >= 32768)
+                    return null;
+                processes.Add(pid, (process, Policy.Normalize(path), started));
+                process = null!;
+                return processes[pid].Path;
+            }
+            finally
+            {
+                process?.Dispose();
+            }
+        }
+        catch (Exception error)
+            when (error
+                    is ArgumentException
+                        or InvalidOperationException
+                        or System.ComponentModel.Win32Exception
+                        or NotSupportedException
+            )
+        {
+            Forget(pid);
+            return null;
+        }
+    }
+}
