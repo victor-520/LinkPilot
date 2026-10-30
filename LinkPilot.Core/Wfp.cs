@@ -59,11 +59,63 @@ public sealed class Wfp : IDisposable
         IntPtr appBlob,
         IntPtr serviceDescriptor,
         byte protocol
+    ) => BuildServiceConditions(appBlob, serviceDescriptor, protocol, 53, 0);
+
+    /// <summary>
+    /// 将固定系统依赖转为精确宿主、服务身份及协议端口条件，DHCP 同时限定本地端口
+    /// </summary>
+    /// <param name="support">固定网络依赖白名单项</param>
+    /// <param name="appBlob">系统宿主的 WFP 应用标识</param>
+    /// <param name="serviceDescriptor">只授予对应服务 SID 的安全描述符 Blob</param>
+    /// <returns>四个或五个联合匹配条件</returns>
+    public static Condition[] BuildNetworkSupportConditions(
+        NetworkSupport support,
+        IntPtr appBlob,
+        IntPtr serviceDescriptor
+    )
+    {
+        var definition = SupportDefinition(support);
+        return BuildServiceConditions(
+            appBlob, serviceDescriptor, definition.Protocol, definition.RemotePort, definition.LocalPort
+        );
+    }
+
+    /// <summary>
+    /// DHCP 仅使用对应地址族的入站和出站层；DNS 与联网探测仅授权出站新连接
+    /// </summary>
+    /// <param name="plan">待安装的规则</param>
+    /// <returns>该规则允许使用的 ALE 层</returns>
+    public static Guid[] FilterLayers(RulePlan plan) => plan.Support switch
+    {
+        NetworkSupport.None => plan.DnsOnly ? Layers.Take(2).ToArray() : Layers.ToArray(),
+        NetworkSupport.DhcpV4 => [Layers[0], Layers[2]],
+        NetworkSupport.DhcpV6 => [Layers[1], Layers[3]],
+        NetworkSupport.ConnectivityNla or NetworkSupport.ConnectivityProfile => Layers.Take(2).ToArray(),
+        _ => throw new InvalidOperationException("未知系统网络依赖。"),
+    };
+
+    private static (string Service, byte Protocol, ushort RemotePort, ushort LocalPort) SupportDefinition(
+        NetworkSupport support
+    ) => support switch
+    {
+        NetworkSupport.DhcpV4 => ("Dhcp", 17, 67, 68),
+        NetworkSupport.DhcpV6 => ("Dhcp", 17, 547, 546),
+        NetworkSupport.ConnectivityNla => ("NlaSvc", 6, 80, 0),
+        NetworkSupport.ConnectivityProfile => ("netprofm", 6, 80, 0),
+        _ => throw new InvalidOperationException("未知系统网络依赖。"),
+    };
+
+    private static Condition[] BuildServiceConditions(
+        IntPtr appBlob,
+        IntPtr serviceDescriptor,
+        byte protocol,
+        ushort remotePort,
+        ushort localPort
     )
     {
         if (appBlob == IntPtr.Zero || serviceDescriptor == IntPtr.Zero || protocol is not (6 or 17))
-            throw new InvalidOperationException("DNS 例外缺少应用、服务身份或有效协议。");
-        return
+            throw new InvalidOperationException("系统网络例外缺少应用、服务身份或有效协议。");
+        Condition[] conditions =
         [
             new()
             {
@@ -83,9 +135,16 @@ public sealed class Wfp : IDisposable
             new()
             {
                 Key = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"),
-                Value = new() { Type = 2, UInt16 = 53 },
+                Value = new() { Type = 2, UInt16 = remotePort },
             },
         ];
+        if (localPort == 0)
+            return conditions;
+        return [.. conditions, new()
+        {
+            Key = new("0c1ba1af-5765-453f-af22-a8f791ac775b"),
+            Value = new() { Type = 2, UInt16 = localPort },
+        }];
     }
 
     /// <summary>
@@ -95,7 +154,7 @@ public sealed class Wfp : IDisposable
     /// <param name="layer">IPv4 / IPv6 的入站或出站 ALE 层</param>
     /// <param name="subLayer">本工具拥有的独立子层</param>
     /// <param name="condition">已分配的原生应用条件地址，零表示无条件</param>
-    /// <param name="conditionCount">条件数量；DNS 例外固定使用四个条件</param>
+    /// <param name="conditionCount">条件数量；DNS 和联网检测使用四个条件，DHCP 使用五个条件</param>
     /// <returns>可在事务内提交的过滤器描述；不设置 CLEAR_ACTION_RIGHT</returns>
     public static Filter BuildFilter(
         RulePlan plan,
@@ -107,6 +166,16 @@ public sealed class Wfp : IDisposable
     {
         if (plan.Permit && (plan.Path == null || plan.NotEqual || condition == IntPtr.Zero))
             throw new InvalidOperationException("放行例外必须精确匹配应用路径。");
+        if (plan.Support != NetworkSupport.None)
+        {
+            var definition = SupportDefinition(plan.Support);
+            if (!plan.Permit || plan.DnsOnly
+                || conditionCount != (definition.LocalPort == 0 ? 4u : 5u)
+                || !Policy.SamePath(plan.Path!, Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe"))
+                || !FilterLayers(plan).Contains(layer))
+                throw new InvalidOperationException("系统网络例外必须限定宿主、服务、协议、端口和适用层。");
+        }
         if (
             plan.DnsOnly
             && (
@@ -131,7 +200,8 @@ public sealed class Wfp : IDisposable
             Display = new()
             {
                 Name =
-                    plan.DnsOnly ? "LinkPilot: DNS Client TCP/UDP 53"
+                    plan.Support != NetworkSupport.None ? $"LinkPilot: network support {plan.Support}"
+                    : plan.DnsOnly ? "LinkPilot: DNS Client TCP/UDP 53"
                     : plan.Permit ? "LinkPilot: application exception"
                     : "LinkPilot: block",
             },
@@ -163,6 +233,7 @@ public sealed class Wfp : IDisposable
                     condition = IntPtr.Zero,
                     descriptorData = IntPtr.Zero,
                     descriptorBlob = IntPtr.Zero;
+                uint conditionCount = 0;
                 try
                 {
                     if (plan.Path != null)
@@ -182,10 +253,11 @@ public sealed class Wfp : IDisposable
                                 Value = new() { Type = 12, Pointer = blob },
                             },
                         ];
-                        if (plan.DnsOnly)
+                        if (plan.DnsOnly || plan.Support != NetworkSupport.None)
                         {
+                            var service = plan.DnsOnly ? "Dnscache" : SupportDefinition(plan.Support).Service;
                             var sid = (SecurityIdentifier)
-                                new NTAccount("NT SERVICE", "Dnscache").Translate(
+                                new NTAccount("NT SERVICE", service).Translate(
                                     typeof(SecurityIdentifier)
                                 );
                             var descriptor = new RawSecurityDescriptor(
@@ -201,9 +273,12 @@ public sealed class Wfp : IDisposable
                                 descriptorBlob,
                                 false
                             );
-                            conditions = BuildDnsConditions(blob, descriptorBlob, protocol);
+                            conditions = plan.DnsOnly
+                                ? BuildDnsConditions(blob, descriptorBlob, protocol)
+                                : BuildNetworkSupportConditions(plan.Support, blob, descriptorBlob);
                         }
                         var size = Marshal.SizeOf<Condition>();
+                        conditionCount = (uint)conditions.Length;
                         condition = Marshal.AllocHGlobal(size * conditions.Length);
                         for (int index = 0; index < conditions.Length; index++)
                             Marshal.StructureToPtr(
@@ -212,14 +287,14 @@ public sealed class Wfp : IDisposable
                                 false
                             );
                     }
-                    foreach (var key in plan.DnsOnly ? Layers.Take(2) : Layers)
+                    foreach (var key in FilterLayers(plan))
                     {
                         var filter = BuildFilter(
                             plan,
                             key,
                             sublayer,
                             condition,
-                            plan.DnsOnly ? 4u : 1u
+                            conditionCount
                         );
                         Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out var id));
                         next.Add(id);

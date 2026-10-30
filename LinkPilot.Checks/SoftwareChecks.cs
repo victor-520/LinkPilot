@@ -117,7 +117,8 @@ internal static class SoftwareChecks
         );
         Require(legacy.IsBlocked(core.Path), "整组操作不修改旧快照");
         Require(
-            allowed.Plan().Count == 4 && allowed.Plan().Count(x => x.Permit && !x.DnsOnly) == 2,
+            allowed.Plan().Count == 8
+                && allowed.Plan().Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
             "整组展开为精确路径放行"
         );
         var blocked = allowed.SetSoftware(clash, true);
@@ -137,7 +138,8 @@ internal static class SoftwareChecks
             "仅此软件包含内核并阻止其他软件"
         );
         Require(
-            exclusive.Plan().Count == 4 && exclusive.Plan().Count(x => x.Permit && !x.DnsOnly) == 2,
+            exclusive.Plan().Count == 8
+                && exclusive.Plan().Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
             "整组独占使用多个精确放行加默认阻止"
         );
         var added = new DiscoveredApp(@"C:\Apps\Clash\new.exe", "new", false, "test");

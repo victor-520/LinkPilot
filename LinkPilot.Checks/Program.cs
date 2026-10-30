@@ -85,6 +85,7 @@ if (args.Contains("--scan-software"))
 LinkPilot.Checks.TrafficChecks.Run();
 LinkPilot.Checks.SoftwareTrafficChecks.Run();
 LinkPilot.Checks.PolicyExceptionChecks.Run();
+LinkPilot.Checks.NetworkRecoveryChecks.Run();
 LinkPilot.Checks.SoftwareChecks.Run();
 var state = new Policy { Blocked = [@"C:\Apps\a.exe"] };
 var copy = state.Copy();
@@ -95,7 +96,7 @@ Check(Policy.SamePath(@"C:\Apps\a.exe", @"c:\apps\A.exe"), "路径大小写去�
 Check(
     new Policy { Mode = "exclusive", Target = @"C:\Apps\a.exe" }
         .Plan()
-        .Where(x => !x.DnsOnly)
+        .Where(x => !x.Permit)
         .All(x => x.NotEqual),
     "旧版独占保留反向匹配并附加系统 DNS 例外"
 );

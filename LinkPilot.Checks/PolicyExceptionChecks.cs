@@ -69,10 +69,10 @@ internal static class PolicyExceptionChecks
         );
         var plans = two.Plan();
         var duplicate = new Policy { Mode = "all", Allowed = [first, @"c:\apps\A.exe"] };
-        Require(duplicate.Plan().Count == 3, "放行例外按完整路径忽略大小写去重并附加 DNS 专用例外");
+        Require(duplicate.Plan().Count == 7, "放行例外按完整路径忽略大小写去重并附加系统重连例外");
         Require(
-            plans.Count == 4
-                && plans.Count(x => x.Permit && !x.DnsOnly) == 2
+            plans.Count == 8
+                && plans.Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2
                 && plans.Count(x => x.DnsOnly) == 1
                 && plans.Single(x => !x.Permit).Path == null,
             "全禁默认规则加逐应用允许例外"

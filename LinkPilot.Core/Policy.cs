@@ -86,7 +86,10 @@ public sealed class Policy
                 .Select(path => new RulePlan(path, false, true))
                 .ToList();
             if (plans.Count != 0)
+            {
                 plans.Add(DnsPlan());
+                plans.AddRange(NetworkSupportPlans());
+            }
             plans.Add(new(null, false));
             return plans;
         }
@@ -94,7 +97,7 @@ public sealed class Policy
         {
             if (string.IsNullOrWhiteSpace(Target))
                 throw new InvalidOperationException("独占模式缺少目标路径。");
-            return [DnsPlan(), new(Normalize(Target), true)];
+            return [DnsPlan(), .. NetworkSupportPlans(), new(Normalize(Target), true)];
         }
         if (Mode != "custom")
             throw new InvalidOperationException("未知策略模式。");
@@ -206,16 +209,57 @@ public sealed class Policy
                 paths.Remove(path);
         return paths;
     }
+
+    /// <summary>
+    /// 保留断线恢复所需的地址租约和系统联网检测；纯全禁不添加这些例外
+    /// </summary>
+    private static IEnumerable<RulePlan> NetworkSupportPlans() =>
+        Enum.GetValues<NetworkSupport>()
+            .Where(x => x != NetworkSupport.None)
+            .Select(x => new RulePlan(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe"),
+                false,
+                true,
+                Support: x
+            ));
 }
 
 /// <summary>
-/// 精确路径规则；DnsOnly 仅允许 DNS 服务向 TCP/UDP 53 端口发起连接
+/// 固定的系统网络依赖白名单；不接受任意服务或任意端口放行
+/// </summary>
+public enum NetworkSupport
+{
+    /// <summary>
+    /// 普通应用规则，不添加系统网络服务例外
+    /// </summary>
+    None,
+    /// <summary>
+    /// DHCP 客户端通过 UDP 68/67 获取和续租 IPv4 地址
+    /// </summary>
+    DhcpV4,
+    /// <summary>
+    /// DHCP 客户端通过 UDP 546/547 获取和续租 IPv6 地址
+    /// </summary>
+    DhcpV6,
+    /// <summary>
+    /// NlaSvc 通过 HTTP 执行联网检测
+    /// </summary>
+    ConnectivityNla,
+    /// <summary>
+    /// netprofm 通过 HTTP 执行新版 Windows 的联网检测
+    /// </summary>
+    ConnectivityProfile,
+}
+
+/// <summary>
+/// 精确路径规则；DnsOnly 限定 DNS 查询，Support 限定系统重连依赖，不放开整个宿主
 /// </summary>
 public sealed record RulePlan(
     string? Path,
     bool NotEqual,
     bool Permit = false,
-    bool DnsOnly = false
+    bool DnsOnly = false,
+    NetworkSupport Support = NetworkSupport.None
 );
 
 public sealed record Reply(bool Ok, string Message, int Filters = 0, ScanResult? Scan = null);
