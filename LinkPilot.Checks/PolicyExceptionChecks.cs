@@ -7,6 +7,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class PolicyExceptionChecks
 {
+    #region 联网例外检查
     /// <summary>
     /// 验证多应用放行、撤销、路径归一化、配置兼容及放行规则仲裁属性
     /// </summary>
@@ -158,7 +159,172 @@ internal static class PolicyExceptionChecks
         Require(rejected, "DNS 例外不能退化为单条件宿主放行");
         Console.WriteLine("PASS 全禁单应用操作、例外增删、配置兼容与原生规则描述；未安装过滤器");
     }
+    #endregion
 
+
+    #region 配置恢复检查
+    /// <summary>
+    /// 在独立临时目录模拟授权、回读和提交失败，核对跨启动规则与快照
+    /// </summary>
+    /// <returns>表示离线恢复检查完成的任务</returns>
+    internal static async Task RunRecoveryAsync()
+    {
+        const string first = @"C:\Apps\first.exe";
+        const string second = @"C:\Apps\second.exe";
+        var group = new SoftwareGroup(
+            new("exe:second", "Second", second, []),
+            [new DiscoveredApp(second, "Second", false, "test")]
+        );
+        var directory = Directory.CreateTempSubdirectory("LinkPilot-recovery-");
+        var store = new ConfigStore { DirectoryPath = directory.FullName };
+        try
+        {
+            Require(!store.Load().Desired.RequiresControl(), "首次启动无需授权");
+            Require(
+                !new Policy().SetSoftware(group, false).RequiresControl(),
+                "仅放行的软件规则无需启动控制会话"
+            );
+            Require(
+                new Policy { SoftwareRules = [new() { Blocked = true }] }.RequiresControl(),
+                "暂时缺少组件的阻止规则仍需恢复"
+            );
+            await File.WriteAllTextAsync(
+                store.FilePath,
+                """{"Desired":{"Blocked":["C:\\Apps\\first.exe"]},"Previous":{"Mode":"all"}}"""
+            );
+            var original = store.Load();
+            Require(
+                original.Desired.RequiresControl() && original.Desired.IsBlocked(first),
+                "旧版路径规则可读并需要恢复"
+            );
+            var edit = original.Desired.SetSoftware(group, true);
+            Require(
+                edit.IsBlocked(first) && edit.IsBlocked(second),
+                "基于已保存方案继续编辑可保留其他应用规则"
+            );
+            var entering = original.WithPolicy(edit.OnlySoftware(group), original.Desired, true);
+            var originalBytes = await File.ReadAllBytesAsync(store.FilePath);
+            try
+            {
+                await store.SaveAsync(
+                    entering,
+                    () => throw new System.ComponentModel.Win32Exception(1223)
+                );
+                throw new InvalidOperationException("模拟取消未中止保存");
+            }
+            catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+            { }
+            Require(
+                originalBytes.SequenceEqual(await File.ReadAllBytesAsync(store.FilePath))
+                    && entering.SavedAt == default,
+                "取消授权后正式文件、快照和保存时间均保留"
+            );
+            try
+            {
+                await store.SaveAsync(
+                    entering,
+                    () => Task.FromException(new InvalidDataException("模拟规则核对失败"))
+                );
+                throw new InvalidOperationException("模拟核对失败未中止保存");
+            }
+            catch (InvalidDataException) { }
+            Require(
+                originalBytes.SequenceEqual(await File.ReadAllBytesAsync(store.FilePath)),
+                "规则核对失败不会覆盖恢复点"
+            );
+            var verified = 0;
+            await store.SaveAsync(
+                entering,
+                () =>
+                {
+                    verified++;
+                    Require(
+                        originalBytes.SequenceEqual(File.ReadAllBytes(store.FilePath)),
+                        "回读确认前仍可读取原始方案"
+                    );
+                    return Task.CompletedTask;
+                }
+            );
+            var reopened = new ConfigStore { DirectoryPath = directory.FullName }.Load();
+            Require(
+                verified == 1
+                    && reopened.Desired.Mode == "exclusive"
+                    && !reopened.Desired.IsBlocked(second),
+                "核对成功后重新打开可恢复独占目标"
+            );
+            Require(
+                reopened.Previous!.IsBlocked(first) && reopened.ExclusiveBaseline!.IsBlocked(first),
+                "重开保留全局操作快照与独占前基线"
+            );
+            var switched = reopened.WithPolicy(reopened.Desired.Copy(), reopened.Desired, true);
+            Require(
+                switched.ExclusiveBaseline!.IsBlocked(first)
+                    && switched.Previous!.Mode == "exclusive",
+                "在独占中切换目标保留初始基线"
+            );
+            var savedBytes = await File.ReadAllBytesAsync(store.FilePath);
+            var live = reopened.Desired;
+            var rollbacks = 0;
+            using (
+                var held = File.Open(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read)
+            )
+            {
+                try
+                {
+                    var replacement = reopened.WithPolicy(new(), reopened.Desired, true);
+                    await store.SaveAsync(
+                        replacement,
+                        () =>
+                        {
+                            live = replacement.Desired;
+                            return Task.CompletedTask;
+                        },
+                        () =>
+                        {
+                            live = reopened.Desired;
+                            rollbacks++;
+                            return Task.FromResult("已回退模拟规则。");
+                        }
+                    );
+                    throw new InvalidOperationException("锁定配置未阻止替换");
+                }
+                catch (IOException) { }
+            }
+            Require(
+                savedBytes.SequenceEqual(await File.ReadAllBytesAsync(store.FilePath)),
+                "替换被拒绝时正式配置仍完整"
+            );
+            Require(
+                rollbacks == 1 && live.Mode == "exclusive",
+                "回读成功后替换被拒绝会回退已生效的规则"
+            );
+            Require(
+                !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                "成功、取消和失败均清理本次临时配置"
+            );
+            await File.WriteAllTextAsync(
+                store.FilePath,
+                """{"Desired":{"SoftwareRules":[null]}}"""
+            );
+            try
+            {
+                store.Load();
+                throw new InvalidOperationException("损坏的软件规则被接受");
+            }
+            catch (InvalidDataException) { }
+            Require(File.ReadAllText(store.FilePath).Contains("[null]"), "损坏配置保留原文");
+            Console.WriteLine("PASS 配置恢复、授权取消、规则核对、快照、写入失败和旧格式兼容");
+        }
+        finally
+        {
+            File.Delete(store.FilePath);
+            directory.Delete();
+        }
+    }
+    #endregion
+
+
+    #region 检查结果
     /// <summary>
     /// 报告未满足的全禁例外约束
     /// </summary>
@@ -169,4 +335,5 @@ internal static class PolicyExceptionChecks
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    #endregion
 }

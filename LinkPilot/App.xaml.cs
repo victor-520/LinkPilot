@@ -93,6 +93,11 @@ public partial class App : Application
             }
             return;
         }
+        if (e.Args.Length == 0)
+        {
+            await vm.InitializeAsync();
+            return;
+        }
         await vm.RefreshAsync();
         if (e.Args.Length == 2 && e.Args[0] is "--ui-check" or "--ui-check-a")
         {

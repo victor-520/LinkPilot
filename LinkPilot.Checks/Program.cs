@@ -4,6 +4,12 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using LinkPilot.Core;
 
+if (args is ["--policy-recovery"])
+{
+    await LinkPilot.Checks.PolicyExceptionChecks.RunRecoveryAsync();
+    return;
+}
+
 if (
     args.Length == 3
     && args[0] == "--traffic-broker"
