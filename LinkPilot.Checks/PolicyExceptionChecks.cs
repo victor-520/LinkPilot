@@ -45,7 +45,7 @@ internal static class PolicyExceptionChecks
         var removed = two.ToggleApplication(@"c:\apps\A.exe");
         Require(removed.IsBlocked(first) && !removed.IsBlocked(second), "忽略大小写撤销指定例外");
         Require(
-            removed.ToggleApplication(second).Plan().Single().Path == null,
+            removed.ToggleApplication(second).Plan().SequenceEqual(blocked.Plan()),
             "撤销全部例外恢复纯全禁"
         );
         var restored = System.Text.Json.JsonSerializer.Deserialize<Policy>(

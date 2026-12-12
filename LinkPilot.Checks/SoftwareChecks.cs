@@ -118,7 +118,9 @@ internal static class SoftwareChecks
         Require(legacy.IsBlocked(core.Path), "整组操作不修改旧快照");
         Require(
             allowed.Plan().Count == 8
-                && allowed.Plan().Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
+                && allowed
+                    .Plan()
+                    .Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
             "整组展开为精确路径放行"
         );
         var blocked = allowed.SetSoftware(clash, true);
@@ -139,7 +141,9 @@ internal static class SoftwareChecks
         );
         Require(
             exclusive.Plan().Count == 8
-                && exclusive.Plan().Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
+                && exclusive
+                    .Plan()
+                    .Count(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.None) == 2,
             "整组独占使用多个精确放行加默认阻止"
         );
         var added = new DiscoveredApp(@"C:\Apps\Clash\new.exe", "new", false, "test");
@@ -161,7 +165,7 @@ internal static class SoftwareChecks
         )!;
         Require(!copy.IsBlocked(core.Path) && copy.SoftwareRules.Count == 1, "软件意图序列化保留");
         Require(
-            allowed.Reconcile([]).Plan().Single().Path == null,
+            allowed.Reconcile([]).Plan().SequenceEqual(new Policy { Mode = "all" }.Plan()),
             "软件暂不可发现时收回旧成员放行并保留意图"
         );
         Require(

@@ -258,6 +258,13 @@ public sealed class Policy
                 plans.Add(DnsPlan());
                 plans.AddRange(NetworkSupportPlans());
             }
+            else if (Mode == "all")
+            {
+                plans.AddRange(
+                    NetworkSupportPlans()
+                        .Where(x => x.Support is NetworkSupport.DhcpV4 or NetworkSupport.DhcpV6)
+                );
+            }
             plans.Add(new(null, false));
             return plans;
         }
@@ -291,8 +298,9 @@ public sealed class Policy
         );
 
     /// <summary>
-    /// 保留断线恢复所需的地址租约和系统联网检测；纯全禁不添加这些例外
+    /// 生成地址租约和系统联网检测规则，纯全禁仅选用 DHCP 规则
     /// </summary>
+    /// <returns>按服务身份和端口限制的系统网络例外</returns>
     private static IEnumerable<RulePlan> NetworkSupportPlans() =>
         Enum.GetValues<NetworkSupport>()
             .Where(x => x != NetworkSupport.None)

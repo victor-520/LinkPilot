@@ -109,7 +109,7 @@ Check(
 Check(
     new Policy { Mode = "all" }
         .Plan()
-        .Single()
+        .Single(x => !x.Permit)
         .Path == null,
     "全局阻止无应用条件"
 );
