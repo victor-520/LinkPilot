@@ -1,4 +1,8 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Forms = System.Windows.Forms;
@@ -11,6 +15,11 @@ namespace LinkPilot;
 public partial class MainWindow : Window
 {
     #region Field
+    /// <summary>
+    /// 复用 GitHub Release 查询连接，并限制单次等待时间
+    /// </summary>
+    private static readonly HttpClient updateClient = new() { Timeout = TimeSpan.FromSeconds(8) };
+
     /// <summary>
     /// 提供通知区域图标和菜单入口
     /// </summary>
@@ -189,6 +198,139 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    #endregion
+
+    #region 软件更新
+    /// <summary>
+    /// 查询最新正式发行版，启动检查只提示可下载的新版
+    /// </summary>
+    /// <param name="interactive">是否为用户主动检查，需要反馈检查结果</param>
+    internal async Task CheckForUpdatesAsync(bool interactive = false)
+    {
+        if (!CheckUpdateButton.IsEnabled)
+            return;
+
+        CheckUpdateButton.IsEnabled = false;
+        try
+        {
+            var current = typeof(MainWindow).Assembly.GetName().Version!;
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                "https://api.github.com/repos/victor-520/LinkPilot/releases/latest"
+            );
+            request.Headers.UserAgent.ParseAdd($"LinkPilot/{current.ToString(3)}");
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+
+            using var response = await updateClient.SendAsync(request);
+            if (!IsVisible || exitRequested || Dispatcher.HasShutdownStarted)
+                return;
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                if (interactive)
+                    MessageBox.Show(this, "GitHub 暂无正式发行版。", "检查更新");
+                return;
+            }
+
+            response.EnsureSuccessStatusCode();
+            using var release = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var tag = release.RootElement.GetProperty("tag_name").GetString();
+            if (
+                tag is null
+                || !tag.StartsWith('v')
+                || !Version.TryParse(tag.AsSpan(1), out var latest)
+                || latest.Build < 0
+                || latest.Revision >= 0
+                || tag != $"v{latest}"
+            )
+                throw new FormatException("GitHub Release 标签格式无效。");
+
+            if (!IsVisible || exitRequested || Dispatcher.HasShutdownStarted)
+                return;
+
+            if (latest.CompareTo(new Version(current.Major, current.Minor, current.Build)) <= 0)
+            {
+                if (interactive)
+                    MessageBox.Show(
+                        this,
+                        $"当前版本 {current.ToString(3)} 已是最新版本。",
+                        "检查更新"
+                    );
+                return;
+            }
+
+            var assetName = $"LinkPilot-{tag}-win-x64.zip";
+            var hasPackage = release
+                .RootElement.GetProperty("assets")
+                .EnumerateArray()
+                .Any(asset =>
+                    asset.GetProperty("name").GetString() == assetName
+                    && asset.GetProperty("state").GetString() == "uploaded"
+                );
+            if (!hasPackage)
+            {
+                if (interactive)
+                    MessageBox.Show(
+                        this,
+                        $"发现新版 {latest}，Windows x64 下载包暂不可用。",
+                        "检查更新"
+                    );
+                return;
+            }
+
+            if (
+                MessageBox.Show(
+                    this,
+                    $"当前版本 {current.ToString(3)}，发现新版本 {latest}。\n\n是否打开 GitHub 下载页面？",
+                    "LinkPilot 更新",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information,
+                    MessageBoxResult.No
+                ) == MessageBoxResult.Yes
+            )
+                Process.Start(
+                    new ProcessStartInfo(
+                        $"https://github.com/victor-520/LinkPilot/releases/tag/{tag}"
+                    )
+                    {
+                        UseShellExecute = true,
+                    }
+                );
+        }
+        catch (Win32Exception)
+        {
+            MessageBox.Show(
+                this,
+                "无法打开浏览器，请访问 LinkPilot 的 GitHub Releases 页面。",
+                "检查更新"
+            );
+        }
+        catch (Exception error)
+            when (error
+                    is HttpRequestException
+                        or OperationCanceledException
+                        or JsonException
+                        or FormatException
+                        or InvalidOperationException
+                        or KeyNotFoundException
+            )
+        {
+            if (interactive && IsVisible && !exitRequested && !Dispatcher.HasShutdownStarted)
+                MessageBox.Show(this, "暂时无法检查更新，请稍后重试。", "检查更新");
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// 响应设置页的手动更新检查
+    /// </summary>
+    /// <param name="sender">触发检查的按钮</param>
+    /// <param name="e">按钮点击路由事件</param>
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesAsync(interactive: true);
     #endregion
 
     #region 行操作菜单

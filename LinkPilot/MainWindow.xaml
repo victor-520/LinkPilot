@@ -398,6 +398,17 @@
                             Text="同一用户、同一登录会话仅运行一个主界面。重复打开时唤回已有窗口。启动时会尝试恢复已保存的联网限制，需要管理员授权。恢复失败后可在网络控制页重试。"
                             TextWrapping="Wrap" />
                         <TextBlock
+                            Margin="0,24,0,8"
+                            FontSize="18"
+                            FontWeight="SemiBold"
+                            Text="软件更新" />
+                        <Button
+                            x:Name="CheckUpdateButton"
+                            HorizontalAlignment="Left"
+                            Click="CheckUpdate_Click"
+                            Content="检查更新"
+                            Style="{StaticResource Ui.Button}" />
+                        <TextBlock
                             Margin="0,28,0,0"
                             FontSize="16"
                             LineHeight="28"

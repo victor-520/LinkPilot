@@ -15,6 +15,7 @@ public partial class App : Application
     private SingleInstance? instance;
     #endregion
 
+
     #region Override Application
     /// <inheritdoc />
     protected override void OnExit(ExitEventArgs e)
@@ -112,6 +113,7 @@ public partial class App : Application
         }
         if (e.Args.Length == 0)
         {
+            _ = window.CheckForUpdatesAsync();
             await vm.InitializeAsync();
             return;
         }
@@ -277,6 +279,7 @@ public partial class App : Application
         }
     }
     #endregion
+
 
     #region UI 烟雾辅助
     /// <summary>
