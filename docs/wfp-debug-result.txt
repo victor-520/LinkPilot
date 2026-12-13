@@ -1,7 +1,0 @@
-2026-10-23T13:21:19.9948584+08:00 START: only LinkPilot.Checks.exe will be filtered; no global policy.
-2026-10-23T13:21:20.0281824+08:00 PASS: native WFP engine and dynamic sublayer opened.
-2026-10-23T13:21:20.0409950+08:00 PASS: single-EXE IPv4/IPv6 connect/receive filters added and read back (4).
-2026-10-23T13:21:20.0769218+08:00 EXPECTED failure: 目标 EXE 不存在
-2026-10-23T13:21:20.0785096+08:00 PASS: invalid EXE request rolled back; original four filters remain.
-2026-10-23T13:21:20.0856266+08:00 PASS: owned filters removed and read back (0).
-2026-10-23T13:21:20.0922583+08:00 PASS: dynamic session disposed. Network connectivity itself was not tested.

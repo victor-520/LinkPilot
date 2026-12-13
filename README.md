@@ -2,7 +2,7 @@
 
 实时查看上传和下载速度，找出最耗流量的软件，回看已采集的历史用量。
 
-![LinkPilot 网络概览，展示实时网速曲线和今日软件流量排行](docs/network-overview.png)
+![LinkPilot 网络概览，展示实时网速曲线和今日软件流量排行](docs/网络概览.png)
 
 ## 快速上手
 
@@ -57,9 +57,9 @@ LinkPilot 使用 C#、WPF 和 .NET 8。软件流量通过 ETW 采集，联网控
 
 已有记录覆盖 Windows 10 普通启动、整机流量界面、WFP 规则及控制进程集成。真实连接的阻断与恢复、Windows 11 以及自包含发布仍待验收。
 
-- [流量统计设计](docs/TRAFFIC-PLAN.md)
-- [联网控制设计与边界](docs/PLAN.md)
-- [联网控制验收记录](docs/VALIDATION.md)
-- [界面验证记录](docs/ui-redesign-validation.md)
+- [流量统计](docs/流量统计.md)
+- [联网控制](docs/联网控制.md)
+- [验证与发布](docs/验证与发布.md)
+- [文档索引](docs/文档索引.md)
 
 </details>
