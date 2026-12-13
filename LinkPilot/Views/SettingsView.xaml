@@ -1,0 +1,63 @@
+<UserControl
+    x:Class="LinkPilot.SettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource Card}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock
+                    FontSize="22"
+                    FontWeight="Bold"
+                    Text="启动设置" />
+                <CheckBox
+                    Margin="0,24,0,12"
+                    Content="开机自启动"
+                    Foreground="#EAF2FD"
+                    IsChecked="{Binding StartWithWindows, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    IsEnabled="{Binding StartupSettingsAvailable}" />
+                <TextBlock
+                    Foreground="{StaticResource MutedBrush}"
+                    LineHeight="26"
+                    Text="默认关闭。开启后，当前用户登录 Windows 时自动打开 LinkPilot；修改立即保存。移动软件目录后，请重新关闭并开启此选项。"
+                    TextWrapping="Wrap" />
+                <CheckBox
+                    Margin="0,24,0,12"
+                    Content="启动时自动监测软件流量"
+                    Foreground="#EAF2FD"
+                    IsChecked="{Binding AutoMonitorSoftwareTraffic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock
+                    Foreground="{StaticResource MutedBrush}"
+                    LineHeight="26"
+                    Text="勾选后立即保存并尝试开始监测，以后每次打开 LinkPilot 时自动尝试开启。若 Windows 提示，请完成管理员授权。关闭此设置从下次启动生效。"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="0,24,0,8"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    Text="单实例保护" />
+                <TextBlock
+                    Foreground="{StaticResource MutedBrush}"
+                    LineHeight="26"
+                    Text="同一用户、同一登录会话仅运行一个主界面。重复打开时唤回已有窗口。启动时会尝试恢复已保存的联网限制，需要管理员授权。恢复失败后可在网络控制页重试。"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="0,24,0,8"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    Text="软件更新" />
+                <Button
+                    x:Name="CheckUpdateButton"
+                    HorizontalAlignment="Left"
+                    Click="CheckUpdate_Click"
+                    Content="检查更新"
+                    Style="{StaticResource Ui.Button}" />
+                <TextBlock
+                    Margin="0,28,0,0"
+                    FontSize="16"
+                    LineHeight="28"
+                    Text="{Binding PageInfo}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

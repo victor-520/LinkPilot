@@ -10,6 +10,7 @@
   <ItemGroup>
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <ProjectReference Include="../LinkPilot.Core/LinkPilot.Core.csproj" />
     <Resource Include="Assets/AppIcon.ico" />
     <Resource Include="Assets/AppIcon.png" />

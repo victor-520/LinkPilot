@@ -39,7 +39,10 @@ internal static class FloatingWindowChecks
             floating != null && !window.IsVisible && window.IsLoaded,
             "关闭主窗口后显示悬浮窗并保留后台主窗口"
         );
-        Require(ReferenceEquals(floating!.DataContext, vm.Traffic), "悬浮窗共享现有整机采样和累计");
+        Require(
+            ReferenceEquals(floating!.DataContext, vm.TrafficStatistics.Traffic),
+            "悬浮窗共享现有整机采样和累计"
+        );
         Require(
             floating.Topmost && !floating.ShowInTaskbar && !floating.ShowActivated,
             "悬浮窗置顶、隐藏任务栏入口且显示时不抢焦点"
@@ -50,19 +53,20 @@ internal static class FloatingWindowChecks
                 && Math.Abs(floating.Top + floating.ActualHeight - area.Bottom + 16) < 3,
             "默认位于主屏工作区右下角且避开任务栏"
         );
-        var previousUpdate = vm.Traffic.Updated;
+        var previousUpdate = vm.TrafficStatistics.Traffic.Updated;
         await Task.Delay(2200);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         Require(
-            vm.Traffic.Updated != "—" && vm.Traffic.Updated != previousUpdate,
+            vm.TrafficStatistics.Traffic.Updated != "—"
+                && vm.TrafficStatistics.Traffic.Updated != previousUpdate,
             "主窗口隐藏期间整机统计持续刷新"
         );
         foreach (
             var item in new[]
             {
-                ("UploadValue", vm.Traffic.Upload),
-                ("DownloadValue", vm.Traffic.Download),
-                ("TotalValue", vm.Traffic.Total),
+                ("UploadValue", vm.TrafficStatistics.Traffic.Upload),
+                ("DownloadValue", vm.TrafficStatistics.Traffic.Download),
+                ("TotalValue", vm.TrafficStatistics.Traffic.Total),
             }
         )
         {
@@ -105,7 +109,7 @@ internal static class FloatingWindowChecks
         window.WindowState = WindowState.Minimized;
         Require(!window.IsVisible && floating.IsVisible, "最小化到托盘时也显示悬浮窗");
         Require(
-            !vm.SessionConnected && !vm.SoftwareTraffic.IsRunning,
+            !vm.NetworkControl.SessionConnected && !vm.TrafficStatistics.SoftwareTraffic.IsRunning,
             "检查未启用网络控制或管理员软件采集"
         );
         var closed = false;

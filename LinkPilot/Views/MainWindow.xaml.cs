@@ -41,11 +41,6 @@ public partial class MainWindow : Window
     private bool exitRequested;
 
     /// <summary>
-    /// 进入短布局前的说明区域显示状态
-    /// </summary>
-    private bool? explanationBeforeShortLayout;
-
-    /// <summary>
     /// 当前主窗口对应的浮动流量窗口
     /// </summary>
     private FloatingTrafficWindow? floatingWindow;
@@ -207,10 +202,10 @@ public partial class MainWindow : Window
     /// <param name="interactive">是否为用户主动检查，需要反馈检查结果</param>
     internal async Task CheckForUpdatesAsync(bool interactive = false)
     {
-        if (!CheckUpdateButton.IsEnabled)
+        if (!SettingsPage.CheckUpdateButton.IsEnabled)
             return;
 
-        CheckUpdateButton.IsEnabled = false;
+        SettingsPage.CheckUpdateButton.IsEnabled = false;
         try
         {
             var current = typeof(MainWindow).Assembly.GetName().Version!;
@@ -320,29 +315,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            CheckUpdateButton.IsEnabled = true;
-        }
-    }
-
-    /// <summary>
-    /// 响应设置页的手动更新检查
-    /// </summary>
-    /// <param name="sender">触发检查的按钮</param>
-    /// <param name="e">按钮点击路由事件</param>
-    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
-        await CheckForUpdatesAsync(interactive: true);
-    #endregion
-
-    #region 行操作菜单
-    /// <summary>
-    /// 为鼠标与键盘共用行菜单入口，保留当前软件和主视图命令上下文
-    /// </summary>
-    private void OpenRowMenu(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { ContextMenu: { } menu } button)
-        {
-            menu.PlacementTarget = button;
-            menu.IsOpen = true;
+            SettingsPage.CheckUpdateButton.IsEnabled = true;
         }
     }
     #endregion
@@ -353,7 +326,7 @@ public partial class MainWindow : Window
     /// </summary>
     /// <param name="column">待调整的数据网格列</param>
     /// <param name="width">列宽，单位为设备无关像素</param>
-    private static void SetColumnWidth(DataGridColumn column, double width)
+    internal static void SetColumnWidth(DataGridColumn column, double width)
     {
         column.MinWidth = Math.Min(column.MinWidth, width);
         column.MaxWidth = Math.Max(column.MaxWidth, width);
@@ -362,6 +335,9 @@ public partial class MainWindow : Window
         column.MaxWidth = width;
     }
 
+    #endregion
+
+    #region 悬浮窗
     /// <summary>
     /// 关闭与最小化共用同一小窗，绑定现有整机统计且保留拖动位置
     /// </summary>
@@ -369,69 +345,35 @@ public partial class MainWindow : Window
     {
         if (exitRequested || Dispatcher.HasShutdownStarted || DataContext is not MainViewModel vm)
             return;
-        floatingWindow ??= new FloatingTrafficWindow(vm.Traffic, RestoreFromTray, ExitApplication);
+        floatingWindow ??= new FloatingTrafficWindow(
+            vm.TrafficStatistics.Traffic,
+            RestoreFromTray,
+            ExitApplication
+        );
         floatingWindow.Show();
     }
 
+    #endregion
+
+    #region 页面布局
     /// <summary>
     /// 在实际窗口宽高变化后只调整展示列和说明区域，低高度优先保留表格与操作
     /// </summary>
     private void UpdateResponsiveLayout()
     {
-        if (UploadColumn == null || DownloadColumn == null)
+        if (NetworkControlPage == null || TrafficStatisticsPage == null)
             return;
+
         var compact = ActualWidth < 1380;
         var shortWindow = ActualHeight < 800;
         var wasShort = IsShort;
         IsCompact = compact;
         IsShort = shortWindow;
-        var visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        UploadColumn.Visibility = visibility;
-        DownloadColumn.Visibility = visibility;
-        SetColumnWidth(RunningColumn, compact ? 112 : 128);
-        SetColumnWidth(PermissionColumn, compact ? 136 : 160);
-        SetColumnWidth(ActionsColumn, compact ? 220 : 240);
-        SoftwareColumn.MinWidth = compact ? 250 : 260;
-        NetworkSearch.Width = compact ? 240 : 320;
         MainContent.Margin = shortWindow
             ? new Thickness(24, 16, 24, 16)
             : new Thickness(24, 24, 24, 16);
-        NetworkPolicyHint.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        SummaryCells.Columns =
-            shortWindow ? 2
-            : compact ? 2
-            : 5;
-        SummaryUpload.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        SummaryDownload.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        SummaryTraffic.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        SummaryScope.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        SummaryDetails.Visibility = shortWindow ? Visibility.Visible : Visibility.Collapsed;
-        NetworkSummary.MinHeight = shortWindow ? 40 : 56;
-        NetworkSummary.Padding = shortWindow
-            ? new Thickness(12, 4, 12, 4)
-            : new Thickness(16, 10, 16, 10);
-        MonitorCard.MinHeight = shortWindow ? 0 : 176;
-        MonitorCard.Padding = shortWindow ? new Thickness(16, 12, 16, 12) : new Thickness(24);
-        MonitorScope.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        MonitorPurpose.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        TrafficWarning.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        StartMonitorButton.Height = shortWindow ? 40 : 48;
-        StopMonitorButton.Height = shortWindow ? 40 : 48;
-        if (shortWindow && !wasShort)
-        {
-            explanationBeforeShortLayout = TrafficExplanation.IsExpanded;
-            TrafficExplanation.IsExpanded = false;
-        }
-        else if (!shortWindow && wasShort && explanationBeforeShortLayout is { } expanded)
-        {
-            TrafficExplanation.IsExpanded = expanded;
-            explanationBeforeShortLayout = null;
-        }
-        SetColumnWidth(TrafficUploadColumn, compact ? 128 : 184);
-        SetColumnWidth(TrafficDownloadColumn, compact ? 128 : 184);
-        SetColumnWidth(TrafficSentColumn, compact ? 144 : 200);
-        SetColumnWidth(TrafficReceivedColumn, compact ? 144 : 200);
-        TrafficNameColumn.MinWidth = compact ? 250 : 280;
+        NetworkControlPage.UpdateLayoutForWindow(compact, shortWindow);
+        TrafficStatisticsPage.UpdateLayoutForWindow(compact, shortWindow, wasShort);
     }
 
     /// <summary>

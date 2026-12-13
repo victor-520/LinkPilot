@@ -117,7 +117,7 @@ public partial class App : Application
             await vm.InitializeAsync();
             return;
         }
-        await vm.RefreshAsync();
+        await vm.NetworkControl.RefreshAsync();
         if (e.Args.Length == 2 && e.Args[0] is "--ui-check" or "--ui-check-a")
         {
             try
@@ -166,15 +166,17 @@ public partial class App : Application
                 vm.Page = "流量统计";
                 if (e.Args[0] == "--smoke-traffic")
                 {
-                    await vm.SoftwareTraffic.StartAsync();
-                    if (!vm.SoftwareTraffic.IsRunning)
-                        throw new InvalidOperationException(vm.SoftwareTraffic.State);
+                    await vm.TrafficStatistics.SoftwareTraffic.StartAsync();
+                    if (!vm.TrafficStatistics.SoftwareTraffic.IsRunning)
+                        throw new InvalidOperationException(
+                            vm.TrafficStatistics.SoftwareTraffic.State
+                        );
                     await GenerateSmokeTrafficAsync();
                     SoftwareTrafficRow? own = null;
                     for (var i = 0; i < 16; i++)
                     {
                         await Task.Delay(500);
-                        own = vm.SoftwareTraffic.Rows.FirstOrDefault(x =>
+                        own = vm.TrafficStatistics.SoftwareTraffic.Rows.FirstOrDefault(x =>
                             string.Equals(
                                 x.Path,
                                 Environment.ProcessPath,
@@ -192,7 +194,9 @@ public partial class App : Application
                     await System.Windows.Threading.Dispatcher.Yield(
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle
                     );
-                    var visible = vm.SoftwareTraffic.RowsView.Cast<SoftwareTrafficRow>().ToArray();
+                    var visible = vm
+                        .TrafficStatistics.SoftwareTraffic.RowsView.Cast<SoftwareTrafficRow>()
+                        .ToArray();
                     if (
                         visible.Length == 0
                         || visible.Any(x => !x.HasTraffic)
@@ -209,7 +213,7 @@ public partial class App : Application
                         $"PASS 真实窗口数据链路：{visible.Length} 款有流量；本程序上传 {own.Upload}、下载 {own.Download}、累计收发 {own.TotalBytes} B"
                     );
                     if (
-                        !vm.Analytics.Rows.Any(x =>
+                        !vm.Overview.Analytics.Rows.Any(x =>
                             x.Id == own.Id
                             && x.Bytes == own.TotalBytes
                             && x.Parts.Sum(part => part.Bytes) == own.TotalBytes
@@ -217,14 +221,14 @@ public partial class App : Application
                     )
                         throw new InvalidOperationException("累计消耗与真实采集组件字节不一致。");
                     report.Add("PASS 真实采集与累计排行、组件合计一致");
-                    report.Add(vm.SoftwareTraffic.Coverage);
-                    vm.SoftwareTraffic.ShowOnlyActive = false;
+                    report.Add(vm.TrafficStatistics.SoftwareTraffic.Coverage);
+                    vm.TrafficStatistics.SoftwareTraffic.ShowOnlyActive = false;
                     if (
-                        vm.SoftwareTraffic.RowsView.Cast<SoftwareTrafficRow>().Count()
-                        != vm.SoftwareTraffic.Rows.Count
+                        vm.TrafficStatistics.SoftwareTraffic.RowsView.Cast<SoftwareTrafficRow>()
+                            .Count() != vm.TrafficStatistics.SoftwareTraffic.Rows.Count
                     )
                         throw new InvalidOperationException("关闭筛选后未显示全部软件。");
-                    vm.SoftwareTraffic.ShowOnlyActive = true;
+                    vm.TrafficStatistics.SoftwareTraffic.ShowOnlyActive = true;
                     report.Add("PASS 有流量筛选与全部软件切换");
                 }
                 else
@@ -235,18 +239,20 @@ public partial class App : Application
                 SaveSmokeScreenshot(window, e.Args[1]);
                 if (e.Args[0] == "--smoke-traffic")
                 {
-                    var total = vm.Analytics.Rows.Sum(x => x.Bytes);
-                    vm.SoftwareTraffic.Stop.Execute(null);
+                    var total = vm.Overview.Analytics.Rows.Sum(x => x.Bytes);
+                    vm.TrafficStatistics.SoftwareTraffic.Stop.Execute(null);
                     if (
-                        total != vm.Analytics.Rows.Sum(x => x.Bytes)
-                        || vm.Analytics.Rows.Any(x => x.Speed != "—" || x.Spark != null)
+                        total != vm.Overview.Analytics.Rows.Sum(x => x.Bytes)
+                        || vm.Overview.Analytics.Rows.Any(x => x.Speed != "—" || x.Spark != null)
                     )
                         throw new InvalidOperationException(
                             "停止后累计排行发生变化或仍保留旧速率。"
                         );
                     if (
-                        vm.SoftwareTraffic.IsRunning
-                        || vm.SoftwareTraffic.Rows.Any(x => x.Upload != "—" || x.Download != "—")
+                        vm.TrafficStatistics.SoftwareTraffic.IsRunning
+                        || vm.TrafficStatistics.SoftwareTraffic.Rows.Any(x =>
+                            x.Upload != "—" || x.Download != "—"
+                        )
                     )
                         throw new InvalidOperationException("停止监测后仍显示旧实时速率。");
                     report.Add("PASS 停止监测后保留累计并清除旧速率");

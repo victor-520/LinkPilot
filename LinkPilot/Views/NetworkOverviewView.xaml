@@ -1,0 +1,170 @@
+<UserControl
+    x:Class="LinkPilot.NetworkOverviewView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <UniformGrid Margin="0,0,-12,16" Columns="4">
+            <Border Margin="0,0,12,0" Style="{StaticResource Surface}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="↓  实时下载" />
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                        <TextBlock
+                            Margin="0,6,0,0"
+                            FontSize="28"
+                            FontWeight="SemiBold"
+                            Foreground="#46C4FF"
+                            Text="{Binding Traffic.Download}" />
+                    </Viewbox>
+                </StackPanel>
+            </Border>
+            <Border Margin="0,0,12,0" Style="{StaticResource Surface}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="↑  实时上传" />
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                        <TextBlock
+                            Margin="0,6,0,0"
+                            FontSize="28"
+                            FontWeight="SemiBold"
+                            Foreground="#C49AFF"
+                            Text="{Binding Traffic.Upload}" />
+                    </Viewbox>
+                </StackPanel>
+            </Border>
+            <Border Margin="0,0,12,0" Style="{StaticResource Surface}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="今日已归属" />
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                        <TextBlock
+                            Margin="0,6,0,0"
+                            FontSize="28"
+                            FontWeight="SemiBold"
+                            Foreground="#F0F6FF"
+                            Text="{Binding Analytics.TodayTotal}" />
+                    </Viewbox>
+                </StackPanel>
+            </Border>
+            <Border Margin="0,0,12,0" Style="{StaticResource Surface}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Text="活跃软件" />
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                        <TextBlock
+                            Margin="0,6,0,0"
+                            FontSize="28"
+                            FontWeight="SemiBold"
+                            Foreground="#56E0C3"
+                            Text="{Binding Analytics.Active}" />
+                    </Viewbox>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.7*" />
+                <ColumnDefinition Width="*" MinWidth="275" />
+            </Grid.ColumnDefinitions>
+            <Border Margin="0,0,14,0" Style="{StaticResource Surface}">
+                <DockPanel>
+                    <TextBlock
+                        DockPanel.Dock="Top"
+                        Style="{StaticResource Title}"
+                        Text="网卡速率 · 最近 60 次采样" />
+                    <DockPanel DockPanel.Dock="Top">
+                        <TextBlock Style="{StaticResource Hint}" Text="{Binding Analytics.Scale}" />
+                        <TextBlock HorizontalAlignment="Right"><Run Foreground="DeepSkyBlue" Text="● 下载    " /><Run Foreground="MediumPurple" Text="● 上传" /></TextBlock>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom">
+                        <TextBlock Style="{StaticResource Hint}" Text="0" />
+                        <TextBlock
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource Hint}"
+                            Text="{Binding Traffic.Updated}" />
+                    </DockPanel>
+                    <Image
+                        Margin="0,12"
+                        Source="{Binding Analytics.Curve}"
+                        Stretch="Fill" />
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource Surface}">
+                <DockPanel>
+                    <TextBlock
+                        DockPanel.Dock="Top"
+                        Style="{StaticResource Title}"
+                        Text="今日消耗 · 前五名" />
+                    <Button
+                        Margin="0,8,0,0"
+                        Command="{Binding Navigate}"
+                        CommandParameter="流量统计"
+                        Content="查看流量统计  →"
+                        DockPanel.Dock="Bottom" />
+                    <Grid>
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Text="暂无已归属流量">
+                            <TextBlock.Style>
+                                <Style BasedOn="{StaticResource Hint}" TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Analytics.Top.Length}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Analytics.Top}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,6,0,12">
+                                            <DockPanel>
+                                                <TextBlock
+                                                    DockPanel.Dock="Right"
+                                                    Style="{StaticResource Number}"
+                                                    Text="{Binding Total}" />
+                                                <Image
+                                                    Width="18"
+                                                    Height="18"
+                                                    Margin="0,0,6,0"
+                                                    Source="{Binding Icon}" />
+                                                <TextBlock
+                                                    Margin="0,0,8,0"
+                                                    Text="{Binding Name}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ProgressBar
+                                                Height="5"
+                                                Margin="0,8,0,0"
+                                                Background="#263F59"
+                                                BorderThickness="0"
+                                                Foreground="#37B5FF"
+                                                Maximum="1"
+                                                Value="{Binding Share, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <DockPanel Grid.Row="2" Margin="0,14,0,0">
+            <ContentControl
+                Content="{Binding SoftwareTraffic}"
+                ContentTemplate="{StaticResource Monitor}"
+                DockPanel.Dock="Right" />
+            <TextBlock
+                Style="{StaticResource Hint}"
+                Text="{Binding Traffic.State}"
+                TextTrimming="CharacterEllipsis"
+                ToolTip="{Binding Traffic.Adapters}" />
+        </DockPanel>
+    </Grid>
+</UserControl>
