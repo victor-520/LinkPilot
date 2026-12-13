@@ -7,6 +7,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class SoftwareTrafficChecks
 {
+    #region 软件流量聚合检查
     /// <summary>
     /// 覆盖多组件、多实例合流、晚出现路径、缺口、丢事件及跨日
     /// </summary>
@@ -97,4 +98,5 @@ internal static class SoftwareTrafficChecks
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    #endregion
 }

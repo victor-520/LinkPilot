@@ -10,6 +10,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class SoftwareTrafficLiveChecks
 {
+    #region 软件流量实时检查
     /// <summary>
     /// 经 UAC 创建只读采集进程，逐项核对 IPv4/IPv6 收发归属，并输出验证证据
     /// </summary>
@@ -145,4 +146,5 @@ internal static class SoftwareTrafficLiveChecks
         await client.GetStream().ReadExactlyAsync(payload, timeout.Token);
         await echoSend;
     }
+    #endregion
 }

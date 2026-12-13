@@ -12,6 +12,7 @@ namespace LinkPilot;
 /// </summary>
 public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observable
 {
+    #region Prop
     private SoftwareTrafficReading current = reading;
     public string Download =>
         current.HasRate ? TrafficViewModel.FormatBytes(current.Download) + "/s" : "—";
@@ -29,7 +30,9 @@ public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observa
     public string Upload =>
         current.HasRate ? TrafficViewModel.FormatBytes(current.Upload) + "/s" : "—";
     public double UploadRate => current.Upload;
+    #endregion
 
+    #region 软件流量行更新
     /// <summary>
     /// 监测停止后保留累计，但不将最后一次速度冒充实时数据
     /// </summary>
@@ -61,6 +64,7 @@ public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observa
         )
             Notify(name);
     }
+    #endregion
 }
 
 /// <summary>
@@ -86,51 +90,11 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     private string search = "";
     private string unattributed = "—";
     private string eventsLost = "—";
-
-    #endregion
-    #region Ctor
-    public SoftwareTrafficViewModel(Func<IReadOnlyList<SoftwareGroup>> groups)
-    {
-        this.groups = groups;
-        RowsView = CollectionViewSource.GetDefaultView(Rows);
-        RowsView.Filter = row =>
-            row is SoftwareTrafficRow traffic
-            && (!showOnlyActive || traffic.HasTraffic)
-            && (
-                traffic.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                || traffic.Path.Contains(search, StringComparison.OrdinalIgnoreCase)
-            );
-        RowsView.SortDescriptions.Add(
-            new(nameof(SoftwareTrafficRow.TotalRate), ListSortDirection.Descending)
-        );
-        RowsView.SortDescriptions.Add(
-            new(nameof(SoftwareTrafficRow.TotalBytes), ListSortDirection.Descending)
-        );
-        RowsView.SortDescriptions.Add(
-            new(nameof(SoftwareTrafficRow.Name), ListSortDirection.Ascending)
-        );
-        if (RowsView is ICollectionViewLiveShaping live)
-        {
-            if (live.CanChangeLiveSorting)
-                live.IsLiveSorting = true;
-            if (live.CanChangeLiveFiltering)
-            {
-                live.LiveFilteringProperties.Add(nameof(SoftwareTrafficRow.HasTraffic));
-                live.IsLiveFiltering = true;
-            }
-        }
-        Start = new ActionCommand(
-            async _ => await StartAsync(),
-            () => !disposed && channel == null && !busy
-        );
-        Stop = new ActionCommand(_ => StopMonitoring(), () => channel != null);
-        timer.Tick += OnTick;
-    }
+    public event Action? Updated;
+    internal event Action<ProcessTrafficSnapshot, IReadOnlyList<SoftwareTrafficReading>>? Sampled;
 
     #endregion
     #region Prop
-    public event Action? Updated;
-    internal event Action<ProcessTrafficSnapshot, IReadOnlyList<SoftwareTrafficReading>>? Sampled;
     public string Coverage => coverage;
     public string EmptyDetail =>
         IsStarting ? "请完成管理员授权，采集开始后此处将自动更新。"
@@ -208,6 +172,46 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     public string State => state;
     public ICommand Stop { get; }
     public string Unattributed => unattributed;
+
+    #endregion
+    #region Ctor
+    public SoftwareTrafficViewModel(Func<IReadOnlyList<SoftwareGroup>> groups)
+    {
+        this.groups = groups;
+        RowsView = CollectionViewSource.GetDefaultView(Rows);
+        RowsView.Filter = row =>
+            row is SoftwareTrafficRow traffic
+            && (!showOnlyActive || traffic.HasTraffic)
+            && (
+                traffic.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                || traffic.Path.Contains(search, StringComparison.OrdinalIgnoreCase)
+            );
+        RowsView.SortDescriptions.Add(
+            new(nameof(SoftwareTrafficRow.TotalRate), ListSortDirection.Descending)
+        );
+        RowsView.SortDescriptions.Add(
+            new(nameof(SoftwareTrafficRow.TotalBytes), ListSortDirection.Descending)
+        );
+        RowsView.SortDescriptions.Add(
+            new(nameof(SoftwareTrafficRow.Name), ListSortDirection.Ascending)
+        );
+        if (RowsView is ICollectionViewLiveShaping live)
+        {
+            if (live.CanChangeLiveSorting)
+                live.IsLiveSorting = true;
+            if (live.CanChangeLiveFiltering)
+            {
+                live.LiveFilteringProperties.Add(nameof(SoftwareTrafficRow.HasTraffic));
+                live.IsLiveFiltering = true;
+            }
+        }
+        Start = new ActionCommand(
+            async _ => await StartAsync(),
+            () => !disposed && channel == null && !busy
+        );
+        Stop = new ActionCommand(_ => StopMonitoring(), () => channel != null);
+        timer.Tick += OnTick;
+    }
 
     #endregion
     #region Override IDisposable

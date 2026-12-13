@@ -7,6 +7,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class SoftwareChecks
 {
+    #region 软件目录与规则检查
     internal static void Run()
     {
         var main = new DiscoveredApp(@"C:\Apps\Clash\clash-verge.exe", "Clash Verge", true, "test");
@@ -183,4 +184,5 @@ internal static class SoftwareChecks
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    #endregion
 }

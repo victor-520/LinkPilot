@@ -7,6 +7,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class NetworkRecoveryChecks
 {
+    #region 网络恢复检查
     internal static void Run()
     {
         const string target = @"C:\Apps\GameViewer\bin\GameViewer.exe";
@@ -173,4 +174,5 @@ internal static class NetworkRecoveryChecks
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    #endregion
 }

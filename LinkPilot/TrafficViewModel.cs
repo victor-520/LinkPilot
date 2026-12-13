@@ -30,16 +30,6 @@ public sealed class TrafficViewModel : Observable, IDisposable
     private string updated = "—";
 
     #endregion
-    #region Ctor
-    public TrafficViewModel()
-    {
-        selected = Interfaces[0];
-        timer.Tick += OnTick;
-        timer.Start();
-        _ = SampleAsync();
-    }
-
-    #endregion
     #region Prop
     internal TrafficReading Latest => reading;
     public string Adapters => adapters;
@@ -74,6 +64,16 @@ public sealed class TrafficViewModel : Observable, IDisposable
     public string Total => FormatBytes((double)reading.Received + reading.Sent);
     public string Updated => updated;
     public string Upload => available && reading.HasRate ? FormatBytes(reading.Upload) + "/s" : "—";
+
+    #endregion
+    #region Ctor
+    public TrafficViewModel()
+    {
+        selected = Interfaces[0];
+        timer.Tick += OnTick;
+        timer.Start();
+        _ = SampleAsync();
+    }
 
     #endregion
     #region Override IDisposable

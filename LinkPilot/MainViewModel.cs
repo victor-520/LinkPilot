@@ -17,6 +17,7 @@ namespace LinkPilot;
 
 public sealed class ActionCommand(Action<object?> action, Func<bool>? can = null) : ICommand
 {
+    #region Override ICommand
     public event EventHandler? CanExecuteChanged
     {
         add => CommandManager.RequerySuggested += value;
@@ -26,6 +27,7 @@ public sealed class ActionCommand(Action<object?> action, Func<bool>? can = null
     public bool CanExecute(object? p) => can?.Invoke() ?? true;
 
     public void Execute(object? p) => action(p);
+    #endregion
 }
 
 public sealed class AppRow(SoftwareGroup app, string permission, bool pending = false) : Observable
@@ -166,6 +168,7 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShellFileInfo
     {
+        #region Field
         public IntPtr Icon;
         public int Index;
         public uint Attributes;
@@ -175,16 +178,21 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
         public string Type;
+        #endregion
     }
     #endregion
 }
 
 public abstract class Observable : INotifyPropertyChanged
 {
+    #region Override INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
+    #endregion
 
+    #region 属性通知
     protected void Notify([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new(name));
+    #endregion
 }
 
 public sealed class MainViewModel : Observable, IDisposable
@@ -200,11 +208,6 @@ public sealed class MainViewModel : Observable, IDisposable
 
     private DateTimeOffset lastScan;
     private Task? periodicCheck;
-    #endregion
-
-
-    #region Prop
-    public TrafficViewModel Traffic { get; } = new();
     private readonly ConfigStore store = new();
     private Policy? active;
     private bool applying;
@@ -222,10 +225,15 @@ public sealed class MainViewModel : Observable, IDisposable
     private bool startupSettingsAvailable;
     private bool startWithWindows;
     private string trafficPage = "累计消耗";
+    private bool configurationHealthy = true;
+    private bool autoMonitorSoftwareTraffic = true;
+    #endregion
+
+    #region Prop
+    public TrafficViewModel Traffic { get; } = new();
     public ICommand Add { get; }
     public ICommand AllowAll { get; }
     public ICommand ApplySaved { get; }
-    private bool configurationHealthy = true;
     public ICollectionView AppsView { get; }
     public ICommand BlockAll { get; }
     public string ConfigurationPath => store.FilePath;
@@ -431,8 +439,6 @@ public sealed class MainViewModel : Observable, IDisposable
             Notify();
         }
     }
-
-    private bool autoMonitorSoftwareTraffic = true;
 
     public bool AutoMonitorSoftwareTraffic
     {

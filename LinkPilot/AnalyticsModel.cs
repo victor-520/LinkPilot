@@ -340,7 +340,7 @@ public sealed class UsageRow(string id) : Observable
     public DrawingImage? Spark { get; internal set; }
     public UsageRow[] Parts { get; internal set; } = [];
     #endregion
-    #region MethodExternalUsing
+    #region 行状态通知
     internal void Publish() => Notify(string.Empty);
     #endregion
 }

@@ -7,6 +7,7 @@ namespace LinkPilot.Core;
 
 public sealed class Wfp : IDisposable
 {
+    #region Field
     // FWP_SID 为 13；这里传入的是安全描述符 Blob，必须使用 FWP_SECURITY_DESCRIPTOR_TYPE 14。
     private const uint SecurityDescriptorType = 14;
 
@@ -21,7 +22,9 @@ public sealed class Wfp : IDisposable
         new("e1cd9fe7-f4b5-4273-96c0-592e487b8650"),
         new("a3b42c97-9f04-4672-b87e-cee9c483257f"),
     ];
+    #endregion
 
+    #region Ctor
     public Wfp()
     {
         var session = new Session
@@ -47,7 +50,20 @@ public sealed class Wfp : IDisposable
             throw;
         }
     }
+    #endregion
 
+    #region Override IDisposable
+    public void Dispose()
+    {
+        if (engine != IntPtr.Zero)
+        {
+            FwpmEngineClose0(engine);
+            engine = IntPtr.Zero;
+        }
+    }
+    #endregion
+
+    #region WFP 过滤器构造与应用
     /// <summary>
     /// DNS 条件使用 AND 联合精确宿主、服务访问检查、传输协议及远端端口，不放行其他 svchost 通信
     /// </summary>
@@ -323,15 +339,6 @@ public sealed class Wfp : IDisposable
         return Verify();
     }
 
-    public void Dispose()
-    {
-        if (engine != IntPtr.Zero)
-        {
-            FwpmEngineClose0(engine);
-            engine = IntPtr.Zero;
-        }
-    }
-
     public int Verify()
     {
         foreach (var id in ids)
@@ -394,49 +401,62 @@ public sealed class Wfp : IDisposable
 
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmTransactionCommit0(IntPtr engine);
+    #endregion
 
+    #region 嵌套类型
     [StructLayout(LayoutKind.Sequential)]
     public struct ActionData
     {
+        #region Field
         public uint Type;
         public Guid Key;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Blob
     {
+        #region Field
         public uint Size;
         public IntPtr Data;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Condition
     {
+        #region Field
         public Guid Key;
         public uint Match;
         public Value Value;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ContextData
     {
+        #region Field
         public ulong Low;
         public ulong High;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct DisplayData
     {
+        #region Field
         [MarshalAs(UnmanagedType.LPWStr)]
         public string? Name;
 
         [MarshalAs(UnmanagedType.LPWStr)]
         public string? Description;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Filter
     {
+        #region Field
         public Guid Key;
         public DisplayData Display;
         public uint Flags;
@@ -452,11 +472,13 @@ public sealed class Wfp : IDisposable
         public IntPtr Reserved;
         public ulong Id;
         public Value EffectiveWeight;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct Session
     {
+        #region Field
         public Guid Key;
         public DisplayData Display;
         public uint Flags;
@@ -469,22 +491,26 @@ public sealed class Wfp : IDisposable
 
         [MarshalAs(UnmanagedType.Bool)]
         public bool Kernel;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct SubLayer
     {
+        #region Field
         public Guid Key;
         public DisplayData Display;
         public uint Flags;
         public IntPtr Provider;
         public Blob Data;
         public ushort Weight;
+        #endregion
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 16)]
     public struct Value
     {
+        #region Field
         [FieldOffset(0)]
         public uint Type;
 
@@ -496,5 +522,7 @@ public sealed class Wfp : IDisposable
 
         [FieldOffset(8)]
         public ushort UInt16;
+        #endregion
     }
+    #endregion
 }

@@ -9,6 +9,7 @@ namespace LinkPilot.Core;
 /// </summary>
 public sealed class ProcessTrafficCollector : IDisposable
 {
+    #region Field
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Dictionary<string, ProcessTrafficCounter> counters = new(
@@ -21,7 +22,9 @@ public sealed class ProcessTrafficCollector : IDisposable
     private DateOnly date = DateOnly.FromDateTime(DateTime.Now);
     private string? failure;
     private long unattributed;
+    #endregion
 
+    #region Ctor
     public ProcessTrafficCollector()
     {
         session = new TraceEventSession(
@@ -69,7 +72,30 @@ public sealed class ProcessTrafficCollector : IDisposable
             throw;
         }
     }
+    #endregion
 
+    #region Override IDisposable
+    /// <summary>
+    /// 停止本工具会话并等待消费者结束，不停止其他监测工具的会话
+    /// </summary>
+    public void Dispose()
+    {
+        try
+        {
+            session.Stop();
+            processing.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            session.Dispose();
+            foreach (var entry in processes.Values)
+                entry.Process.Dispose();
+            processes.Clear();
+        }
+    }
+    #endregion
+
+    #region 软件流量采集
     /// <summary>
     /// 复制当日事件累计；ETW 停止或失败时明确失败，不返回伪造零速率
     /// </summary>
@@ -93,25 +119,6 @@ public sealed class ProcessTrafficCollector : IDisposable
                 lost,
                 session.SessionName
             );
-        }
-    }
-
-    /// <summary>
-    /// 停止本工具会话并等待消费者结束，不停止其他监测工具的会话
-    /// </summary>
-    public void Dispose()
-    {
-        try
-        {
-            session.Stop();
-            processing.GetAwaiter().GetResult();
-        }
-        finally
-        {
-            session.Dispose();
-            foreach (var entry in processes.Values)
-                entry.Process.Dispose();
-            processes.Clear();
         }
     }
 
@@ -207,4 +214,5 @@ public sealed class ProcessTrafficCollector : IDisposable
             return null;
         }
     }
+    #endregion
 }

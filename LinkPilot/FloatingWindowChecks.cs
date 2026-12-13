@@ -12,6 +12,7 @@ namespace LinkPilot;
 /// </summary>
 internal static class FloatingWindowChecks
 {
+    #region 悬浮窗检查
     /// <summary>
     /// 验证隐藏、恢复、累计共享与退出释放，并保存实际控件截图
     /// </summary>
@@ -121,4 +122,5 @@ internal static class FloatingWindowChecks
         );
         File.WriteAllLines(Path.Combine(directory, "results.txt"), report);
     }
+    #endregion
 }

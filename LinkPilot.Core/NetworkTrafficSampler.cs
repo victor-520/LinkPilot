@@ -17,6 +17,7 @@ public sealed record NetworkSample(
 /// </summary>
 public static class NetworkTrafficSampler
 {
+    #region 网卡采样
     /// <summary>
     /// 在后台线程读取网卡累计字节；单个网卡读取失败不会阻断其他网卡
     /// </summary>
@@ -50,4 +51,5 @@ public static class NetworkTrafficSampler
         }
         return new(counters, failed, DateTimeOffset.Now, clock.Elapsed);
     }
+    #endregion
 }

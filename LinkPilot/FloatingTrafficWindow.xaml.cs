@@ -13,10 +13,13 @@ namespace LinkPilot;
 /// </summary>
 public partial class FloatingTrafficWindow : Window
 {
+    #region Field
     private readonly Action exit;
     private readonly Action restore;
     private bool closingForExit;
+    #endregion
 
+    #region Ctor
     /// <summary>
     /// 关联现有整机统计及应用生命周期入口，不创建额外采样器
     /// </summary>
@@ -35,16 +38,9 @@ public partial class FloatingTrafficWindow : Window
         Loaded += (_, _) => ConstrainToWorkArea();
         SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
     }
+    #endregion
 
-    /// <summary>
-    /// 应用真正退出时允许关闭，避免普通 Alt+F4 使主界面入口消失
-    /// </summary>
-    internal void CloseForExit()
-    {
-        closingForExit = true;
-        Close();
-    }
-
+    #region Override Window
     /// <inheritdoc />
     protected override void OnClosed(EventArgs e)
     {
@@ -64,6 +60,17 @@ public partial class FloatingTrafficWindow : Window
             e.Cancel = true;
             restore();
         }
+    }
+    #endregion
+
+    #region 小窗生命周期与交互
+    /// <summary>
+    /// 应用真正退出时允许关闭，避免普通 Alt+F4 使主界面入口消失
+    /// </summary>
+    internal void CloseForExit()
+    {
+        closingForExit = true;
+        Close();
     }
 
     /// <summary>
@@ -151,7 +158,9 @@ public partial class FloatingTrafficWindow : Window
     /// 右键菜单恢复主窗口
     /// </summary>
     private void RestoreMainWindow(object sender, RoutedEventArgs e) => restore();
+    #endregion
 
+    #region 嵌套类型
     /// <summary>
     /// Win32 RECT 布局，字段顺序须与原生结构保持一致
     /// </summary>
@@ -163,4 +172,5 @@ public partial class FloatingTrafficWindow : Window
         public int Right;
         public int Bottom;
     }
+    #endregion
 }

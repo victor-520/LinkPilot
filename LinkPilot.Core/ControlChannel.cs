@@ -9,13 +9,33 @@ namespace LinkPilot.Core;
 
 public sealed class ControlChannel : IDisposable
 {
+    #region Field
     private readonly SemaphoreSlim gate = new(1);
     private Process? helper;
     private NamedPipeServerStream? pipe;
     private StreamReader? reader;
     private StreamWriter? writer;
-    public bool Connected => pipe?.IsConnected == true && helper?.HasExited == false;
+    #endregion
 
+    #region Prop
+    public bool Connected => pipe?.IsConnected == true && helper?.HasExited == false;
+    #endregion
+
+    #region Override IDisposable
+    public void Dispose()
+    {
+        writer?.Dispose();
+        reader?.Dispose();
+        pipe?.Dispose();
+        helper?.Dispose();
+        writer = null;
+        reader = null;
+        pipe = null;
+        helper = null;
+    }
+    #endregion
+
+    #region 控制管道会话
     public static NamedPipeServerStream CreateServer(string name)
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -194,18 +214,6 @@ public sealed class ControlChannel : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        writer?.Dispose();
-        reader?.Dispose();
-        pipe?.Dispose();
-        helper?.Dispose();
-        writer = null;
-        reader = null;
-        pipe = null;
-        helper = null;
-    }
-
     /// <summary>
     /// 复用已经授权的控制会话读取受保护软件组件；管理员端只扩展本机登记目录
     /// </summary>
@@ -298,4 +306,5 @@ public sealed class ControlChannel : IDisposable
             gate.Release();
         }
     }
+    #endregion
 }

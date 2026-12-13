@@ -22,13 +22,16 @@ public sealed record TrafficReading(
 /// </summary>
 public sealed class TrafficAccumulator
 {
+    #region Field
     private DateOnly? date;
     private int gaps;
     private TimeSpan lastElapsed;
     private Dictionary<string, NetworkCounter> previous = [];
     private long received;
     private long sent;
+    #endregion
 
+    #region 速率累计
     /// <summary>
     /// 更新采集结果；跨日或超过 10 秒的缺口只建基线，速率使用单调时钟间隔
     /// </summary>
@@ -87,4 +90,5 @@ public sealed class TrafficAccumulator
             gaps
         );
     }
+    #endregion
 }

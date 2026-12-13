@@ -10,6 +10,21 @@ namespace LinkPilot;
 /// </summary>
 public partial class MainWindow : Window
 {
+    #region Field
+    private readonly Forms.NotifyIcon tray;
+
+    private readonly System.Drawing.Icon trayIcon;
+
+    private readonly Forms.ContextMenuStrip trayMenu;
+
+    private bool exitRequested;
+
+    private bool? explanationBeforeShortLayout;
+    private FloatingTrafficWindow? floatingWindow;
+    private WindowState restoredState = WindowState.Normal;
+    #endregion
+
+    #region Prop
     public static readonly DependencyProperty IsCompactProperty = DependencyProperty.Register(
         nameof(IsCompact),
         typeof(bool),
@@ -23,18 +38,23 @@ public partial class MainWindow : Window
         new PropertyMetadata(false)
     );
 
-    private readonly Forms.NotifyIcon tray;
+    /// <summary>
+    /// 仅影响列宽和局部排版，不参与采集或网络规则状态
+    /// </summary>
+    public bool IsCompact
+    {
+        get => (bool)GetValue(IsCompactProperty);
+        private set => SetValue(IsCompactProperty, value);
+    }
 
-    private readonly System.Drawing.Icon trayIcon;
+    public bool IsShort
+    {
+        get => (bool)GetValue(IsShortProperty);
+        private set => SetValue(IsShortProperty, value);
+    }
+    #endregion
 
-    private readonly Forms.ContextMenuStrip trayMenu;
-
-    private bool exitRequested;
-
-    private bool? explanationBeforeShortLayout;
-    private FloatingTrafficWindow? floatingWindow;
-    private WindowState restoredState = WindowState.Normal;
-
+    #region Ctor
     public MainWindow()
     {
         InitializeComponent();
@@ -62,45 +82,9 @@ public partial class MainWindow : Window
                 RestoreFromTray();
         };
     }
+    #endregion
 
-    /// <summary>
-    /// 仅影响列宽和局部排版，不参与采集或网络规则状态
-    /// </summary>
-    public bool IsCompact
-    {
-        get => (bool)GetValue(IsCompactProperty);
-        private set => SetValue(IsCompactProperty, value);
-    }
-
-    public bool IsShort
-    {
-        get => (bool)GetValue(IsShortProperty);
-        private set => SetValue(IsShortProperty, value);
-    }
-
-    /// <summary>
-    /// 仅供托盘退出入口和显式冒烟模式结束应用，触发既有资源释放流程
-    /// </summary>
-    internal void ExitApplication()
-    {
-        exitRequested = true;
-        floatingWindow?.CloseForExit();
-        floatingWindow = null;
-        Application.Current.Shutdown();
-    }
-
-    /// <summary>
-    /// 托盘操作和重复启动共用恢复入口，保留隐藏前的正常或最大化状态
-    /// </summary>
-    internal void RestoreFromTray()
-    {
-        var state = restoredState;
-        floatingWindow?.Hide();
-        Show();
-        WindowState = state;
-        Activate();
-    }
-
+    #region Override Window
     protected override void OnClosed(EventArgs e)
     {
         floatingWindow?.CloseForExit();
@@ -134,16 +118,35 @@ public partial class MainWindow : Window
         else
             restoredState = WindowState;
     }
+    #endregion
 
-    private static void SetColumnWidth(DataGridColumn column, double width)
+    #region 窗口与托盘生命周期
+    /// <summary>
+    /// 仅供托盘退出入口和显式冒烟模式结束应用，触发既有资源释放流程
+    /// </summary>
+    internal void ExitApplication()
     {
-        column.MinWidth = Math.Min(column.MinWidth, width);
-        column.MaxWidth = Math.Max(column.MaxWidth, width);
-        column.Width = width;
-        column.MinWidth = width;
-        column.MaxWidth = width;
+        exitRequested = true;
+        floatingWindow?.CloseForExit();
+        floatingWindow = null;
+        Application.Current.Shutdown();
     }
 
+    /// <summary>
+    /// 托盘操作和重复启动共用恢复入口，保留隐藏前的正常或最大化状态
+    /// </summary>
+    internal void RestoreFromTray()
+    {
+        var state = restoredState;
+        floatingWindow?.Hide();
+        Show();
+        WindowState = state;
+        Activate();
+    }
+
+    #endregion
+
+    #region 行操作菜单
     /// <summary>
     /// 为鼠标与键盘共用行菜单入口，保留当前软件和主视图命令上下文
     /// </summary>
@@ -154,6 +157,17 @@ public partial class MainWindow : Window
             menu.PlacementTarget = button;
             menu.IsOpen = true;
         }
+    }
+    #endregion
+
+    #region 响应式布局
+    private static void SetColumnWidth(DataGridColumn column, double width)
+    {
+        column.MinWidth = Math.Min(column.MinWidth, width);
+        column.MaxWidth = Math.Max(column.MaxWidth, width);
+        column.Width = width;
+        column.MinWidth = width;
+        column.MaxWidth = width;
     }
 
     /// <summary>
@@ -233,4 +247,5 @@ public partial class MainWindow : Window
     /// </summary>
     private void WindowSizeChanged(object sender, SizeChangedEventArgs e) =>
         UpdateResponsiveLayout();
+    #endregion
 }

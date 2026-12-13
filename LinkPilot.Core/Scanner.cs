@@ -19,6 +19,7 @@ public sealed record ScanResult(
 
 public static class Scanner
 {
+    #region 软件发现与组件扫描
     public static ScanResult Scan(
         IEnumerable<string> saved,
         IEnumerable<SoftwareInstallation>? expanded = null,
@@ -508,4 +509,5 @@ public static class Scanner
             return true;
         }
     }
+    #endregion
 }

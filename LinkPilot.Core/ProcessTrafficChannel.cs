@@ -11,13 +11,28 @@ namespace LinkPilot.Core;
 /// </summary>
 public sealed class ProcessTrafficChannel : IDisposable
 {
+    #region Field
     private readonly SemaphoreSlim gate = new(1);
     private readonly CancellationTokenSource stopping = new();
     private Process? helper;
     private NamedPipeServerStream? pipe;
     private StreamReader? reader;
     private StreamWriter? writer;
+    #endregion
 
+    #region Override IDisposable
+    /// <summary>
+    /// 取消在途读取并断开管道，让辅助进程释放 ETW；不结束进程或改变网络规则
+    /// </summary>
+    public void Dispose()
+    {
+        stopping.Cancel();
+        pipe?.Dispose();
+        helper?.Dispose();
+    }
+    #endregion
+
+    #region 流量采集管道
     /// <summary>
     /// 在同一主程序的独立模式中运行，只接受快照请求，断开或 25 秒无请求后退出
     /// </summary>
@@ -105,16 +120,6 @@ public sealed class ProcessTrafficChannel : IDisposable
     }
 
     /// <summary>
-    /// 取消在途读取并断开管道，让辅助进程释放 ETW；不结束进程或改变网络规则
-    /// </summary>
-    public void Dispose()
-    {
-        stopping.Cancel();
-        pipe?.Dispose();
-        helper?.Dispose();
-    }
-
-    /// <summary>
     /// 显式启动时触发 UAC；之后仅请求快照，不自动反复弹出提权提示
     /// </summary>
     /// <param name="start">是否允许创建管理员采集进程</param>
@@ -185,4 +190,5 @@ public sealed class ProcessTrafficChannel : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
+    #endregion
 }

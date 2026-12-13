@@ -13,6 +13,7 @@ namespace LinkPilot;
 /// </summary>
 internal static class UiSmokeChecks
 {
+    #region UI 烟雾检查
     internal static async Task RunAsync(
         MainWindow window,
         MainViewModel vm,
@@ -426,4 +427,5 @@ internal static class UiSmokeChecks
                 yield return item;
         }
     }
+    #endregion
 }

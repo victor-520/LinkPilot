@@ -18,10 +18,12 @@ public sealed record SoftwareGroup(
     IReadOnlyList<DiscoveredApp> Components
 )
 {
+    #region Prop
     public string Id => Installation.Id;
     public string Name => Installation.Name;
     public string Path => Installation.MainPath;
     public bool Running => Components.Any(x => x.Running);
+    #endregion
 }
 
 /// <summary>
@@ -29,13 +31,16 @@ public sealed record SoftwareGroup(
 /// </summary>
 public sealed class SoftwareRule
 {
+    #region Prop
     public bool Blocked { get; set; }
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string MainPath { get; set; } = "";
     public List<string> Roots { get; set; } = [];
     public List<string> Paths { get; set; } = [];
+    #endregion
 
+    #region 软件规则映射
     public static SoftwareRule From(SoftwareGroup group, bool blocked) =>
         new()
         {
@@ -52,6 +57,7 @@ public sealed class SoftwareRule
         };
 
     public SoftwareInstallation Installation() => new(Id, Name, MainPath, Roots);
+    #endregion
 }
 
 /// <summary>
@@ -59,6 +65,7 @@ public sealed class SoftwareRule
 /// </summary>
 public static class SoftwareCatalog
 {
+    #region 软件目录归组与安装识别
     public static bool ContainsPath(string root, string path) =>
         Policy
             .Normalize(path)
@@ -257,4 +264,5 @@ public static class SoftwareCatalog
                 .ToList(),
         };
     }
+    #endregion
 }

@@ -7,6 +7,7 @@ namespace LinkPilot.Checks;
 /// </summary>
 internal static class TrafficChecks
 {
+    #region 网卡流量累计检查
     /// <summary>
     /// 使用确定性网卡计数验证启动、间隔、回退、热插拔和跨日行为
     /// </summary>
@@ -81,4 +82,5 @@ internal static class TrafficChecks
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    #endregion
 }

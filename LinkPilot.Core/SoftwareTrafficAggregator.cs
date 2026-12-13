@@ -52,7 +52,7 @@ public sealed class SoftwareTrafficAggregator
     );
 
     #endregion
-    #region MethodExternalUsing
+    #region 流量归组与差分
     /// <summary>
     /// 串行处理完整快照；未知新路径作为独立软件展示，冲突归属不重复分摊
     /// </summary>

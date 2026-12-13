@@ -5,8 +5,11 @@ namespace LinkPilot;
 
 public partial class App : Application
 {
+    #region Field
     private SingleInstance? instance;
+    #endregion
 
+    #region Override Application
     protected override void OnExit(ExitEventArgs e)
     {
         instance?.Dispose();
@@ -262,7 +265,9 @@ public partial class App : Application
             }
         }
     }
+    #endregion
 
+    #region UI 烟雾辅助
     /// <summary>
     /// 在已有离屏冒烟模式中校验实际 WPF 导航控件，避免仅检查视图模型状态
     /// </summary>
@@ -324,4 +329,5 @@ public partial class App : Application
         using var file = System.IO.File.Create(path);
         encoder.Save(file);
     }
+    #endregion
 }
