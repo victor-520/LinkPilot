@@ -2,7 +2,7 @@
     x:Class="LinkPilot.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="LinkPilot · 联网控制中心"
+    Title="LinkPilot · Windows 网络流量监控"
     Width="1536"
     Height="1024"
     MinWidth="1050"
@@ -48,14 +48,14 @@
                     <TextBlock
                         Margin="30,6,0,0"
                         Foreground="{StaticResource MutedBrush}"
-                        Text="联网控制中心" />
+                        Text="网络流量监控" />
                 </StackPanel>
                 <TextBlock
                     DockPanel.Dock="Bottom"
                     FontSize="12"
                     Foreground="{StaticResource MutedBrush}"
                     LineHeight="24"
-                    Text="WFP · 整机流量&#10;严格控制 / 明确恢复" />
+                    Text="实时网速 · 软件流量&#10;按需控制联网" />
                 <StackPanel>
                     <Button
                         Margin="0,0,0,12"
