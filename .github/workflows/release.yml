@@ -12,20 +12,16 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-
 concurrency:
   group: linkpilot-release
   cancel-in-progress: false
 
 jobs:
-  build:
+  release:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: windows-latest
-    outputs:
-      tag: ${{ steps.package.outputs.tag }}
-      archive: ${{ steps.package.outputs.archive }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,29 +60,13 @@ jobs:
 
           Compress-Archive -LiteralPath $output -DestinationPath "$output.zip"
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "archive=$name.zip" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-zip
-          path: ${{ runner.temp }}/${{ steps.package.outputs.archive }}
-          if-no-files-found: error
-          compression-level: 0
-
-  release:
-    needs: build
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-zip
+          "archive=$output.zip" >> $env:GITHUB_OUTPUT
       - name: Upload ZIP and publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
-          RELEASE_ARCHIVE: ${{ needs.build.outputs.archive }}
+          RELEASE_TAG: ${{ steps.package.outputs.tag }}
+          RELEASE_ARCHIVE: ${{ steps.package.outputs.archive }}
           RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           $tag = $env:RELEASE_TAG
