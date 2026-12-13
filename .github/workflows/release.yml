@@ -1,0 +1,106 @@
+name: Publish LinkPilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，例如 1.0.2（也可填 v1.0.2）'
+        required: true
+        type: string
+      notes:
+        description: '中文发布说明'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linkpilot-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      archive: ${{ steps.package.outputs.archive }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build and package
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          $version = $env:RELEASE_VERSION.Trim() -creplace '^v', ''
+          if ($version -cnotmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
+              ($version.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
+            throw '请填写有效的正式版本号，例如 1.0.2。'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) { throw '请填写中文发布说明。' }
+
+          $tag = "v$version"
+          $name = "LinkPilot-$tag-win-x64"
+          $output = Join-Path $env:RUNNER_TEMP $name
+          dotnet publish LinkPilot/LinkPilot.csproj -c Release -p:PublishProfile=PortableWinX64 "-p:Version=$version" -p:DebugType=None -o $output
+          if ($LASTEXITCODE -ne 0) { throw 'LinkPilot 构建失败。' }
+
+          $exe = Join-Path $output 'LinkPilot.exe'
+          $builtVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion.Split('+')[0]
+          if ($builtVersion -ne $version) { throw "产物版本不匹配：$builtVersion" }
+          foreach ($file in 'coreclr.dll', 'PresentationFramework.dll', 'System.Windows.Forms.dll') {
+            if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) {
+              throw "自包含发布缺少 $file"
+            }
+          }
+
+          Compress-Archive -LiteralPath $output -DestinationPath "$output.zip"
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "archive=$name.zip" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: ${{ runner.temp }}/${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+      - name: Upload ZIP and publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_ARCHIVE: ${{ needs.build.outputs.archive }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $env:RELEASE_NOTES -Encoding utf8
+
+          $null = gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Release $tag 已存在，请检查现有发布记录。" }
+
+          $null = git ls-remote --exit-code "https://github.com/$env:GITHUB_REPOSITORY.git" "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 2) { throw "标签 $tag 已存在，或远端标签查询失败。" }
+
+          gh release create $tag $env:RELEASE_ARCHIVE --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "LinkPilot $tag" --notes-file $notesPath --draft
+          if ($LASTEXITCODE -ne 0) { throw '创建 Release 草稿或上传 ZIP 失败，请检查草稿。' }
+
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw '发布失败，请检查已上传 ZIP 的 Release 草稿。' }
