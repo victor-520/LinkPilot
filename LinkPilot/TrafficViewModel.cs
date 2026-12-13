@@ -16,6 +16,7 @@ public sealed record NetworkChoice(string Id, string Name);
 /// </summary>
 public sealed class TrafficViewModel : Observable, IDisposable
 {
+    #region Field
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private TrafficAccumulator accumulator = new();
@@ -28,6 +29,8 @@ public sealed class TrafficViewModel : Observable, IDisposable
     private string adapters = "等待首个样本";
     private string updated = "—";
 
+    #endregion
+    #region Ctor
     public TrafficViewModel()
     {
         selected = Interfaces[0];
@@ -36,6 +39,9 @@ public sealed class TrafficViewModel : Observable, IDisposable
         _ = SampleAsync();
     }
 
+    #endregion
+    #region Prop
+    internal TrafficReading Latest => reading;
     public string Adapters => adapters;
     public string Coverage =>
         $"{DateTime.Now:yyyy-MM-dd} · 本次运行 / 当前范围 · {reading.Gaps} 个采样缺口";
@@ -69,6 +75,8 @@ public sealed class TrafficViewModel : Observable, IDisposable
     public string Updated => updated;
     public string Upload => available && reading.HasRate ? FormatBytes(reading.Upload) + "/s" : "—";
 
+    #endregion
+    #region Override IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
@@ -77,6 +85,8 @@ public sealed class TrafficViewModel : Observable, IDisposable
         timer.Tick -= OnTick;
     }
 
+    #endregion
+    #region 流量采样
     /// <summary>
     /// 按二进制字节单位显示，速率由调用方补充每秒单位
     /// </summary>
@@ -174,4 +184,5 @@ public sealed class TrafficViewModel : Observable, IDisposable
             sampling = false;
         }
     }
+    #endregion
 }

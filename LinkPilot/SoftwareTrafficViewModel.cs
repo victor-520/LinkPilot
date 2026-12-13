@@ -68,6 +68,7 @@ public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observa
 /// </summary>
 public sealed class SoftwareTrafficViewModel : Observable, IDisposable
 {
+    #region Field
     private readonly Func<IReadOnlyList<SoftwareGroup>> groups;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private SoftwareTrafficAggregator aggregator = new();
@@ -86,6 +87,8 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     private string unattributed = "—";
     private string eventsLost = "—";
 
+    #endregion
+    #region Ctor
     public SoftwareTrafficViewModel(Func<IReadOnlyList<SoftwareGroup>> groups)
     {
         this.groups = groups;
@@ -124,7 +127,10 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         timer.Tick += OnTick;
     }
 
+    #endregion
+    #region Prop
     public event Action? Updated;
+    internal event Action<ProcessTrafficSnapshot, IReadOnlyList<SoftwareTrafficReading>>? Sampled;
     public string Coverage => coverage;
     public string EmptyDetail =>
         IsStarting ? "请完成管理员授权，采集开始后此处将自动更新。"
@@ -203,6 +209,8 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     public ICommand Stop { get; }
     public string Unattributed => unattributed;
 
+    #endregion
+    #region Override IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
@@ -211,6 +219,8 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         timer.Tick -= OnTick;
     }
 
+    #endregion
+    #region 流量采样
     /// <summary>
     /// 显式创建采集会话；拒绝 UAC 或采集失败时保持可重试状态
     /// </summary>
@@ -288,6 +298,7 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
             if (disposed || !ReferenceEquals(active, channel))
                 return;
             Readings = readings;
+            Sampled?.Invoke(snapshot, readings);
             hasSample = true;
             hasLostEvents = snapshot.EventsLost != 0;
             unattributed = TrafficViewModel.FormatBytes(snapshot.UnattributedBytes);
@@ -343,4 +354,5 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         Publish();
         Updated?.Invoke();
     }
+    #endregion
 }

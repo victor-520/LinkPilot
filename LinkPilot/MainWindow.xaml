@@ -18,6 +18,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="UiStyles.xaml" />
+                <ResourceDictionary Source="Analytics.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
@@ -58,11 +59,50 @@
                 <StackPanel>
                     <Button
                         Margin="0,0,0,12"
+                        BorderBrush="Transparent"
                         Command="{Binding Navigate}"
-                        CommandParameter="网络控制"
-                        Content="◎   网络控制">
+                        CommandParameter="网络概览">
+                        <Button.Content>
+                            <StackPanel Width="130" Orientation="Horizontal">
+                                <TextBlock
+                                    Width="36"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="17"
+                                    Text="&#xE80F;" />
+                                <TextBlock Text="网络概览" />
+                            </StackPanel>
+                        </Button.Content>
                         <Button.Style>
                             <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Page}" Value="网络概览">
+                                        <Setter Property="Background" Value="#1154A0" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button
+                        Margin="0,0,0,12"
+                        BorderBrush="Transparent"
+                        Command="{Binding Navigate}"
+                        CommandParameter="网络控制">
+                        <Button.Content>
+                            <StackPanel Width="130" Orientation="Horizontal">
+                                <TextBlock
+                                    Width="36"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="17"
+                                    Text="&#xE968;" />
+                                <TextBlock Text="网络控制" />
+                            </StackPanel>
+                        </Button.Content>
+                        <Button.Style>
+                            <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Page}" Value="网络控制">
                                         <Setter Property="Background" Value="#1154A0" />
@@ -73,11 +113,23 @@
                     </Button>
                     <Button
                         Margin="0,0,0,12"
+                        BorderBrush="Transparent"
                         Command="{Binding Navigate}"
-                        CommandParameter="流量统计"
-                        Content="▥   流量统计">
+                        CommandParameter="流量统计">
+                        <Button.Content>
+                            <StackPanel Width="130" Orientation="Horizontal">
+                                <TextBlock
+                                    Width="36"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="17"
+                                    Text="&#xE9D9;" />
+                                <TextBlock Text="流量统计" />
+                            </StackPanel>
+                        </Button.Content>
                         <Button.Style>
                             <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Page}" Value="流量统计">
                                         <Setter Property="Background" Value="#1154A0" />
@@ -88,11 +140,23 @@
                     </Button>
                     <Button
                         Margin="0,0,0,12"
+                        BorderBrush="Transparent"
                         Command="{Binding Navigate}"
-                        CommandParameter="规则管理"
-                        Content="▤   规则管理">
+                        CommandParameter="规则管理">
+                        <Button.Content>
+                            <StackPanel Width="130" Orientation="Horizontal">
+                                <TextBlock
+                                    Width="36"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="17"
+                                    Text="&#xE8FD;" />
+                                <TextBlock Text="规则管理" />
+                            </StackPanel>
+                        </Button.Content>
                         <Button.Style>
                             <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Page}" Value="规则管理">
                                         <Setter Property="Background" Value="#1154A0" />
@@ -103,11 +167,23 @@
                     </Button>
                     <Button
                         Margin="0,0,0,12"
+                        BorderBrush="Transparent"
                         Command="{Binding Navigate}"
-                        CommandParameter="设置"
-                        Content="⚙   设置">
+                        CommandParameter="设置">
+                        <Button.Content>
+                            <StackPanel Width="130" Orientation="Horizontal">
+                                <TextBlock
+                                    Width="36"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="17"
+                                    Text="&#xE713;" />
+                                <TextBlock Text="设置" />
+                            </StackPanel>
+                        </Button.Content>
                         <Button.Style>
                             <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Page}" Value="设置">
                                         <Setter Property="Background" Value="#1154A0" />
@@ -233,6 +309,9 @@
                             <DataTrigger Binding="{Binding Page}" Value="流量统计">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding Page}" Value="网络概览">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </UniformGrid.Style>
@@ -306,7 +385,7 @@
                         <TextBlock
                             Foreground="{StaticResource MutedBrush}"
                             LineHeight="26"
-                            Text="同一用户、同一登录会话仅运行一个主界面。重复打开时唤回已有窗口。开机启动后，网络规则仍需手动应用并完成管理员授权。"
+                            Text="同一用户、同一登录会话仅运行一个主界面。重复打开时唤回已有窗口。启动时会尝试恢复已保存的联网限制，需要管理员授权。恢复失败后可在网络控制页重试。"
                             TextWrapping="Wrap" />
                         <TextBlock
                             Margin="0,28,0,0"
@@ -1020,6 +1099,23 @@
                     </StackPanel>
                 </Border>
             </Grid>
+            <ContentControl
+                Grid.Row="2"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
+                Content="{Binding}"
+                ContentTemplate="{StaticResource Overview}">
+                <ContentControl.Style>
+                    <Style TargetType="ContentControl">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Page}" Value="网络概览">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ContentControl.Style>
+            </ContentControl>
             <Grid Grid.Row="2" Visibility="{Binding TrafficVisibility}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -1029,8 +1125,24 @@
                     <Button
                         MinWidth="144"
                         Command="{Binding SetTrafficPage}"
+                        CommandParameter="累计消耗"
+                        Content="累计消耗">
+                        <Button.Style>
+                            <Style BasedOn="{StaticResource Ui.Tab}" TargetType="Button">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding TrafficPage}" Value="累计消耗">
+                                        <Setter Property="Foreground" Value="#3DB5FF" />
+                                        <Setter Property="BorderBrush" Value="#3DB5FF" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button
+                        MinWidth="144"
+                        Command="{Binding SetTrafficPage}"
                         CommandParameter="软件流量"
-                        Content="软件流量">
+                        Content="实时网速">
                         <Button.Style>
                             <Style BasedOn="{StaticResource Ui.Tab}" TargetType="Button">
                                 <Style.Triggers>
@@ -1059,6 +1171,23 @@
                         </Button.Style>
                     </Button>
                 </StackPanel>
+                <ContentControl
+                    Grid.Row="1"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
+                    Content="{Binding}"
+                    ContentTemplate="{StaticResource Analysis}">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding TrafficPage}" Value="累计消耗">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
                 <Grid
                     x:Name="SoftwareTrafficView"
                     Grid.Row="1"
@@ -1472,6 +1601,9 @@
                         <Setter Property="Visibility" Value="Visible" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Page}" Value="流量统计">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Page}" Value="网络概览">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                         </Style.Triggers>

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using LinkPilot.Core;
 
 namespace LinkPilot;
 
@@ -134,6 +135,183 @@ internal static class UiSmokeChecks
         }
         if (!firstBatch)
         {
+            // 使用独立的历史目录和视图模型，避免模拟流量进入用户账本。
+            var root = Path.Combine(directory, "fixture-" + Guid.NewGuid().ToString("N"));
+            var now = DateTimeOffset.Now;
+            using (var fixture = new MainViewModel(root))
+            {
+                try
+                {
+                    window.DataContext = fixture;
+                    var model = fixture.Analytics;
+                    Require(
+                        new UsageRow("tiny") { Share = .00002 }.ShareLabel == "<0.1%",
+                        "非零微量占比不误报为零"
+                    );
+                    var manualPath = Environment.ProcessPath!;
+                    await fixture.AddManualAsync(manualPath);
+                    await fixture.AddManualAsync(manualPath.ToUpperInvariant());
+                    Require(
+                        new ConfigStore { DirectoryPath = root }
+                            .Load()
+                            .Manual.Count == 1
+                            && fixture.Apps.Any(a =>
+                                a.Components.Any(c => Policy.SamePath(c.Path, manualPath))
+                            ),
+                        "手动添加程序、重复路径去重和扫描回显"
+                    );
+                    var keyPath = @"Software\LinkPilot-Check-" + Guid.NewGuid().ToString("N");
+                    using (
+                        var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                            keyPath,
+                            true,
+                            Microsoft.Win32.RegistryOptions.Volatile
+                        )
+                    )
+                    {
+                        try
+                        {
+                            StartupSettings.Write(key, true);
+                            Require(
+                                StartupSettings.Matches(key)
+                                    && key.GetValue("LinkPilot") as string
+                                        == "\"" + manualPath + "\"",
+                                "隔离启动项保存及带空格路径回读"
+                            );
+                            StartupSettings.Write(key, false);
+                            Require(
+                                !StartupSettings.Matches(key) && key.GetValue("LinkPilot") == null,
+                                "隔离启动项关闭"
+                            );
+                        }
+                        finally
+                        {
+                            Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(keyPath, false);
+                        }
+                    }
+
+                    for (int i = 1; i <= 24; i++)
+                    {
+                        long unit = i * 1024L * 1024;
+                        ProcessTrafficCounter[] counters =
+                        [
+                            new(@"C:\Demo\Browser.exe", unit * 6, unit),
+                            new(@"C:\Demo\Update.exe", unit, 0),
+                            new(@"C:\Demo\Sync.exe", unit, unit),
+                        ];
+                        model.Sample(
+                            new(true, "", now, i, counters, 0, 0),
+                            [
+                                new(
+                                    "browser",
+                                    "示例浏览器",
+                                    counters[0].Path,
+                                    unit * 7,
+                                    unit,
+                                    (i % 7 + 1) * 1048576,
+                                    1048576,
+                                    true
+                                )
+                                {
+                                    Components = [counters[0], counters[1]],
+                                },
+                                new(
+                                    "sync",
+                                    "文件同步",
+                                    counters[2].Path,
+                                    unit,
+                                    unit,
+                                    1048576,
+                                    (i % 3 + 1) * 524288,
+                                    true
+                                )
+                                {
+                                    Components = [counters[2]],
+                                },
+                            ]
+                        );
+                    }
+                    await SetSize(1280, 800);
+                    Require(
+                        model.Rows.Count == 2
+                            && model.Rows[0].Share == .8
+                            && model.Rows[0].Parts.Length == 2,
+                        "软件排名、占比及组件归组"
+                    );
+                    await Task.Delay(2200);
+                    Require(model.Curve != null, "网卡采样趋势已绘制");
+                    Capture("overview");
+                    if (fixture.Traffic.Interfaces.Count > 1)
+                    {
+                        fixture.Traffic.Selected = fixture.Traffic.Interfaces[1];
+                        Require(
+                            fixture.Traffic.Download == "—"
+                                && fixture.Traffic.Total == "0 B"
+                                && model.Rows.Count == 2,
+                            "切换网卡只重置整机基线"
+                        );
+                        fixture.Traffic.Selected = fixture.Traffic.Interfaces[0];
+                    }
+                    fixture.Page = "流量统计";
+                    await SetSize(1050, 650);
+                    var expand = Descendants<System.Windows.Controls.Primitives.ToggleButton>(
+                            window
+                        )
+                        .First(x => x.Name == "Expand" && x.IsVisible);
+                    expand.IsChecked = true;
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Require(
+                        Descendants<TextBlock>(window)
+                            .Any(x => x.IsVisible && x.Text == "Update.exe"),
+                        "累计表展开组件"
+                    );
+                    Require(
+                        Descendants<TextBlock>(window)
+                            .Any(x =>
+                                x.IsVisible
+                                && x.Text == model.Rows[0].Total
+                                && x.Foreground is SolidColorBrush brush
+                                && brush.Color.R > 200
+                            ),
+                        "深色背景累计数值清晰可见"
+                    );
+                    Capture("usage");
+                    var inspect = Descendants<Button>(window)
+                        .Single(x =>
+                            x.IsVisible
+                            && x.Command == model.Inspect
+                            && x.CommandParameter == model.Rows[0]
+                        );
+                    inspect.Command.Execute(inspect.CommandParameter);
+                    await SetSize(1280, 800);
+                    Require(
+                        model.Detail == model.Rows[0] && model.DetailCurve != null,
+                        "选中软件详情"
+                    );
+                    Capture("detail");
+                    model.Period = 1;
+                    Require(model.Rows.Count == 0 && !model.ShowLive, "昨日不混入今天的实时数据");
+                    model.Period = 2;
+                    model.Search = "Update.exe";
+                    Require(
+                        model.Rows.Count == 1 && model.Rows[0].Bytes == 192L * 1024 * 1024,
+                        "近七天按组件搜索且累计不重复"
+                    );
+                }
+                finally
+                {
+                    window.DataContext = vm;
+                }
+            }
+            using (var restored = new MainViewModel(root))
+            {
+                restored.Analytics.Period = 3;
+                Require(
+                    restored.Analytics.Rows.Sum(x => x.Bytes) == 240L * 1024 * 1024
+                        && restored.Analytics.Rows.All(x => x.Speed == "—"),
+                    "重新读取本月历史，保留累计并清除过期速度"
+                );
+            }
             vm.Page = "流量统计";
             vm.TrafficPage = "软件流量";
             await SetSize(1536, 1024);

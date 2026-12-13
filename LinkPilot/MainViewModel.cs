@@ -215,11 +215,11 @@ public sealed class MainViewModel : Observable, IDisposable
     private string search = "",
         filter = "全部软件",
         status = "正在扫描…",
-        page = "网络控制";
+        page = "网络概览";
 
     private bool startupSettingsAvailable;
     private bool startWithWindows;
-    private string trafficPage = "软件流量";
+    private string trafficPage = "累计消耗";
     public ICommand Add { get; }
     public ICommand AllowAll { get; }
     public ICommand ApplySaved { get; }
@@ -273,7 +273,9 @@ public sealed class MainViewModel : Observable, IDisposable
         || configuration.Previous != null;
 
     public Visibility InfoVisibility =>
-        Page is "网络控制" or "流量统计" or "设置" ? Visibility.Collapsed : Visibility.Visible;
+        Page is "网络概览" or "网络控制" or "流量统计" or "设置"
+            ? Visibility.Collapsed
+            : Visibility.Visible;
 
     public bool IsExclusive => EditablePolicy.Mode == "exclusive";
     public Visibility MachineTrafficVisibility =>
@@ -325,6 +327,7 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    public AnalyticsModel Analytics { get; }
     public string PageInfo =>
         Page switch
         {
@@ -337,6 +340,7 @@ public sealed class MainViewModel : Observable, IDisposable
     public string PageSubtitle =>
         Page switch
         {
+            "网络概览" => "实时网速来自所选网卡，软件排行仅统计已监测并确认归属的流量",
             "网络控制" => "按软件统一管理联网权限",
             "流量统计" => "分清采集范围，查看可归属的软件流量",
             "规则管理" => "核对生效模式、保存配置与恢复入口",
@@ -472,8 +476,14 @@ public sealed class MainViewModel : Observable, IDisposable
 
     #region Ctor
     public MainViewModel()
+        : this(null) { }
+
+    internal MainViewModel(string? isolatedRoot)
     {
+        if (isolatedRoot != null)
+            store = new ConfigStore { DirectoryPath = isolatedRoot };
         SoftwareTraffic = new(() => discovered);
+        Analytics = new(store.DirectoryPath, SoftwareTraffic, Traffic, () => Apps);
         SoftwareTraffic.Updated += UpdateAppTraffic;
         try
         {
@@ -530,16 +540,7 @@ public sealed class MainViewModel : Observable, IDisposable
                     };
                     if (dialog.ShowDialog() == true)
                     {
-                        await (periodicCheck ?? Task.CompletedTask);
-                        if (disposed || busy)
-                            return;
-                        var updated = configuration with
-                        {
-                            Manual = [.. configuration.Manual, Policy.Normalize(dialog.FileName)],
-                        };
-                        store.Save(updated);
-                        configuration = updated;
-                        await RefreshAsync();
+                        await AddManualAsync(dialog.FileName);
                     }
                 }
                 catch (Exception e)
@@ -630,6 +631,7 @@ public sealed class MainViewModel : Observable, IDisposable
     {
         disposed = true;
         timer.Stop();
+        Analytics.Dispose();
         Traffic.Dispose();
         SoftwareTraffic.Updated -= UpdateAppTraffic;
         SoftwareTraffic.Dispose();
@@ -649,6 +651,22 @@ public sealed class MainViewModel : Observable, IDisposable
             await ApplyAsync(next: null, global: false, automaticRestore: true);
         if (!disposed && lastScan == default)
             await RefreshAsync();
+    }
+
+    /// <summary>按规范化路径去重，重复添加同一程序只刷新发现结果。</summary>
+    internal async Task AddManualAsync(string path)
+    {
+        await (periodicCheck ?? Task.CompletedTask);
+        if (disposed || busy || !configurationHealthy)
+            return;
+        var normalized = Policy.Normalize(path);
+        if (!configuration.Manual.Any(x => Policy.SamePath(x, normalized)))
+        {
+            var updated = configuration with { Manual = [.. configuration.Manual, normalized] };
+            store.Save(updated);
+            configuration = updated;
+        }
+        await RefreshAsync();
     }
 
     public async Task RefreshAsync()
@@ -1063,6 +1081,7 @@ public sealed class MainViewModel : Observable, IDisposable
                 }
             );
         }
+        Analytics.ReloadIcons();
         Selected = Apps.FirstOrDefault(x => x.Group.Id == selectedId);
         UpdateAppTraffic();
         Notify(nameof(Selected));

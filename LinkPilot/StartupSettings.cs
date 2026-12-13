@@ -8,9 +8,12 @@ namespace LinkPilot;
 /// </summary>
 internal static class StartupSettings
 {
+    #region Field
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "LinkPilot";
 
+    #endregion
+    #region 启动项读写
     /// <summary>
     /// 读取启动项并核对其是否指向当前程序，避免将旧目录启动项显示为已启用
     /// </summary>
@@ -18,7 +21,16 @@ internal static class StartupSettings
     public static bool IsEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return string.Equals(key?.GetValue(ValueName) as string, Command(), StringComparison.OrdinalIgnoreCase);
+        return Matches(key);
+    }
+
+    internal static bool Matches(RegistryKey? key)
+    {
+        return string.Equals(
+            key?.GetValue(ValueName) as string,
+            Command(),
+            StringComparison.OrdinalIgnoreCase
+        );
     }
 
     /// <summary>
@@ -27,17 +39,27 @@ internal static class StartupSettings
     /// <param name="enabled">是否在用户登录 Windows 时启动</param>
     public static void SetEnabled(bool enabled)
     {
+        using var key = enabled
+            ? Registry.CurrentUser.CreateSubKey(RunKey, true)
+            : Registry.CurrentUser.OpenSubKey(RunKey, true);
+        Write(key, enabled);
+    }
+
+    internal static void Write(RegistryKey? key, bool enabled)
+    {
         if (enabled)
         {
             var command = Command();
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey, true);
+            if (key == null)
+                throw new IOException("无法打开启动项。");
             key.SetValue(ValueName, command, RegistryValueKind.String);
-            if (!string.Equals(key.GetValue(ValueName) as string, command, StringComparison.Ordinal))
+            if (
+                !string.Equals(key.GetValue(ValueName) as string, command, StringComparison.Ordinal)
+            )
                 throw new IOException("启动项写入后核对失败。");
         }
         else
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
             key?.DeleteValue(ValueName, false);
             if (key?.GetValue(ValueName) != null)
                 throw new IOException("启动项删除后核对失败。");
@@ -51,8 +73,16 @@ internal static class StartupSettings
     private static string Command()
     {
         var path = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(path) || !string.Equals(Path.GetFileName(path), "LinkPilot.exe", StringComparison.OrdinalIgnoreCase))
+        if (
+            string.IsNullOrEmpty(path)
+            || !string.Equals(
+                Path.GetFileName(path),
+                "LinkPilot.exe",
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
             throw new InvalidOperationException("请通过 LinkPilot.exe 启动软件后设置开机自启动。");
         return $"\"{path}\"";
     }
+    #endregion
 }

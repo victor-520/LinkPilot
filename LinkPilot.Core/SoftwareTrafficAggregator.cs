@@ -31,13 +31,19 @@ public sealed record SoftwareTrafficReading(
     double Download,
     double Upload,
     bool HasRate
-);
+)
+{
+    #region Prop
+    public IReadOnlyList<ProcessTrafficCounter> Components { get; init; } = [];
+    #endregion
+}
 
 /// <summary>
 /// 按现有软件目录身份归组，先逐路径差分再汇总，避免组件重组造成流量尖峰
 /// </summary>
 public sealed class SoftwareTrafficAggregator
 {
+    #region Field
     private DateOnly? date;
     private double elapsed;
     private long lost;
@@ -45,6 +51,8 @@ public sealed class SoftwareTrafficAggregator
         StringComparer.OrdinalIgnoreCase
     );
 
+    #endregion
+    #region MethodExternalUsing
     /// <summary>
     /// 串行处理完整快照；未知新路径作为独立软件展示，冲突归属不重复分摊
     /// </summary>
@@ -80,6 +88,7 @@ public sealed class SoftwareTrafficAggregator
         List<SoftwareTrafficReading> readings = [];
         foreach (var group in grouped)
         {
+            List<ProcessTrafficCounter> parts = [];
             long received = 0,
                 sent = 0,
                 down = 0,
@@ -94,6 +103,7 @@ public sealed class SoftwareTrafficAggregator
                 var path = Policy.Normalize(component.Path);
                 if (!counters.TryGetValue(path, out var current))
                     continue;
+                parts.Add(current);
                 received += current.Received;
                 sent += current.Sent;
                 previous.TryGetValue(path, out var old);
@@ -111,6 +121,9 @@ public sealed class SoftwareTrafficAggregator
                     hasRate ? up / seconds : 0,
                     hasRate
                 )
+                {
+                    Components = parts,
+                }
             );
         }
         previous = counters;
@@ -119,4 +132,5 @@ public sealed class SoftwareTrafficAggregator
         lost = sample.EventsLost;
         return readings;
     }
+    #endregion
 }

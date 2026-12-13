@@ -54,7 +54,10 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        var vm = new MainViewModel();
+        // 真实回环测试单独落盘，不将人为生成的流量混入用户历史。
+        var vm = e.Args is ["--smoke-traffic", var capture]
+            ? new MainViewModel(capture + ".history-" + Guid.NewGuid().ToString("N"))
+            : new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         MainWindow = window;
         window.Closed += (_, _) => vm.Dispose();
@@ -125,7 +128,9 @@ public partial class App : Application
             try
             {
                 List<string> report = [];
-                foreach (var page in new[] { "网络控制", "流量统计", "规则管理", "设置" })
+                foreach (
+                    var page in new[] { "网络概览", "网络控制", "流量统计", "规则管理", "设置" }
+                )
                 {
                     vm.Navigate.Execute(page);
                     await System.Windows.Threading.Dispatcher.Yield(
@@ -187,6 +192,15 @@ public partial class App : Application
                     report.Add(
                         $"PASS 真实窗口数据链路：{visible.Length} 款有流量；本程序上传 {own.Upload}、下载 {own.Download}、累计收发 {own.TotalBytes} B"
                     );
+                    if (
+                        !vm.Analytics.Rows.Any(x =>
+                            x.Id == own.Id
+                            && x.Bytes == own.TotalBytes
+                            && x.Parts.Sum(part => part.Bytes) == own.TotalBytes
+                        )
+                    )
+                        throw new InvalidOperationException("累计消耗与真实采集组件字节不一致。");
+                    report.Add("PASS 真实采集与累计排行、组件合计一致");
                     report.Add(vm.SoftwareTraffic.Coverage);
                     vm.SoftwareTraffic.ShowOnlyActive = false;
                     if (
@@ -205,7 +219,15 @@ public partial class App : Application
                 SaveSmokeScreenshot(window, e.Args[1]);
                 if (e.Args[0] == "--smoke-traffic")
                 {
+                    var total = vm.Analytics.Rows.Sum(x => x.Bytes);
                     vm.SoftwareTraffic.Stop.Execute(null);
+                    if (
+                        total != vm.Analytics.Rows.Sum(x => x.Bytes)
+                        || vm.Analytics.Rows.Any(x => x.Speed != "—" || x.Spark != null)
+                    )
+                        throw new InvalidOperationException(
+                            "停止后累计排行发生变化或仍保留旧速率。"
+                        );
                     if (
                         vm.SoftwareTraffic.IsRunning
                         || vm.SoftwareTraffic.Rows.Any(x => x.Upload != "—" || x.Download != "—")
