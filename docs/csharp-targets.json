@@ -1,10 +1,10 @@
 [
-  "LinkPilot.Core/Policy.cs",
-  "LinkPilot.Core/Wfp.cs",
-  "LinkPilot.Core/ControlChannel.cs",
-  "LinkPilot.Core/Scanner.cs",
+  "LinkPilot.Core/NetworkControl/Policy.cs",
+  "LinkPilot.Core/NetworkControl/Wfp.cs",
+  "LinkPilot.Core/NetworkControl/ControlChannel.cs",
+  "LinkPilot.Core/Software/Scanner.cs",
   "LinkPilot/App.xaml.cs",
-  "LinkPilot/MainWindow.xaml.cs",
-  "LinkPilot/MainViewModel.cs",
+  "LinkPilot/Views/MainWindow.xaml.cs",
+  "LinkPilot/ViewModels/MainViewModel.cs",
   "LinkPilot.Checks/Program.cs"
 ]

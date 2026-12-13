@@ -11,14 +11,14 @@
     FontFamily="Microsoft YaHei UI"
     FontSize="14"
     Foreground="#EAF2FD"
-    Icon="Assets/AppIcon.ico"
+    Icon="/LinkPilot;component/Assets/AppIcon.ico"
     SizeChanged="WindowSizeChanged"
     WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="UiStyles.xaml" />
-                <ResourceDictionary Source="Analytics.xaml" />
+                <ResourceDictionary Source="/LinkPilot;component/Resources/UiStyles.xaml" />
+                <ResourceDictionary Source="/LinkPilot;component/Resources/Analytics.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
@@ -38,7 +38,7 @@
                             Width="36"
                             Height="36"
                             Margin="0,0,8,0"
-                            Source="Assets/AppIcon.png" />
+                            Source="/LinkPilot;component/Assets/AppIcon.png" />
                         <TextBlock
                             FontSize="27"
                             FontWeight="Bold"
