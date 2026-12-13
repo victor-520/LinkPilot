@@ -428,7 +428,7 @@ public sealed class ConfigStore
 {
     #region Prop
     /// <summary>
-    /// 配置文件和操作日志所在的应用数据目录
+    /// 保存用户配置的应用数据目录
     /// </summary>
     public string DirectoryPath { get; init; } =
         Path.Combine(
@@ -440,6 +440,12 @@ public sealed class ConfigStore
     /// 持久化配置 JSON 文件的完整路径
     /// </summary>
     public string FilePath => Path.Combine(DirectoryPath, "configuration.json");
+
+    /// <summary>
+    /// 免安装版的操作日志路径，隔离验证可指定独立位置
+    /// </summary>
+    public string OperationLogPath { get; init; } =
+        Path.Combine(AppContext.BaseDirectory, "operations.log");
     #endregion
 
 
@@ -589,9 +595,9 @@ public sealed class ConfigStore
     /// <param name="message">待记录的操作信息</param>
     public void Log(string message)
     {
-        Directory.CreateDirectory(DirectoryPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(OperationLogPath)!);
         File.AppendAllText(
-            Path.Combine(DirectoryPath, "operations.log"),
+            OperationLogPath,
             $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}"
         );
     }

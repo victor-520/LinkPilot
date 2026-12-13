@@ -41,15 +41,19 @@ dotnet publish LinkPilot/LinkPilot.csproj -c Release --self-contained false -o a
 .\artifacts\win-x64\LinkPilot.exe
 ```
 
-生成随包携带运行时的自包含版本。
+生成 Windows x64 免安装 ZIP，内置 .NET 8 Desktop Runtime。请在 ZIP 和发布输出目录尚不存在时执行，避免混入旧版本的文件或运行日志。
 
 ```powershell
-dotnet publish LinkPilot/LinkPilot.csproj -c Release -r win-x64 --self-contained true -o artifacts/self-contained -m:1 -p:UseSharedCompilation=false
+dotnet publish LinkPilot/LinkPilot.csproj -c Release -p:PublishProfile=PortableWinX64 -o artifacts/LinkPilot-v1.0.1-win-x64 -m:1 -p:UseSharedCompilation=false
+if ($LASTEXITCODE -ne 0) { throw 'LinkPilot 发布失败' }
+Compress-Archive -LiteralPath artifacts/LinkPilot-v1.0.1-win-x64 -DestinationPath artifacts/LinkPilot-v1.0.1-win-x64.zip
 ```
+
+使用时将整个 ZIP 解压到当前用户可写的目录，再双击其中的 `LinkPilot.exe`。
 
 ### 实现与验证
 
-LinkPilot 使用 C#、WPF 和 .NET 8。软件流量通过 ETW 采集，联网控制使用 Windows Filtering Platform（WFP）。配置、快照和操作日志位于 `%LOCALAPPDATA%\LinkPilot`。
+LinkPilot 使用 C#、WPF 和 .NET 8。软件流量通过 ETW 采集，联网控制使用 Windows Filtering Platform（WFP）。配置和快照位于 `%LOCALAPPDATA%\LinkPilot`，新操作日志写入 `LinkPilot.exe` 同目录的 `operations.log`。
 
 已有记录覆盖 Windows 10 普通启动、整机流量界面、WFP 规则及控制进程集成。真实连接的阻断与恢复、Windows 11 以及自包含发布仍待验收。
 
