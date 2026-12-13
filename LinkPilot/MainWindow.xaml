@@ -377,6 +377,16 @@
                             LineHeight="26"
                             Text="默认关闭。开启后，当前用户登录 Windows 时自动打开 LinkPilot；修改立即保存。移动软件目录后，请重新关闭并开启此选项。"
                             TextWrapping="Wrap" />
+                        <CheckBox
+                            Margin="0,24,0,12"
+                            Content="启动时自动监测软件流量"
+                            Foreground="#EAF2FD"
+                            IsChecked="{Binding AutoMonitorSoftwareTraffic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock
+                            Foreground="{StaticResource MutedBrush}"
+                            LineHeight="26"
+                            Text="勾选后立即保存并尝试开始监测，以后每次打开 LinkPilot 时自动尝试开启。若 Windows 提示，请完成管理员授权。关闭此设置从下次启动生效。"
+                            TextWrapping="Wrap" />
                         <TextBlock
                             Margin="0,24,0,8"
                             FontSize="18"

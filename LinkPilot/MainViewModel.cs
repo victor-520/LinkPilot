@@ -190,6 +190,8 @@ public abstract class Observable : INotifyPropertyChanged
 public sealed class MainViewModel : Observable, IDisposable
 {
     #region Field
+    private const string PreferencesKey = @"HKEY_CURRENT_USER\Software\LinkPilot";
+    private const string AutoMonitorValue = "AutoMonitorSoftwareTraffic";
     private readonly DispatcherTimer timer;
 
     private bool busy;
@@ -430,6 +432,41 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    private bool autoMonitorSoftwareTraffic = true;
+
+    public bool AutoMonitorSoftwareTraffic
+    {
+        get => autoMonitorSoftwareTraffic;
+        set
+        {
+            if (autoMonitorSoftwareTraffic == value)
+                return;
+            try
+            {
+                Registry.SetValue(
+                    PreferencesKey,
+                    AutoMonitorValue,
+                    value ? 1 : 0,
+                    RegistryValueKind.DWord
+                );
+                autoMonitorSoftwareTraffic = value;
+                Status = value
+                    ? "已开启启动时自动监测软件流量。"
+                    : "已关闭启动时自动监测软件流量。";
+            }
+            catch (Exception error)
+            {
+                Status = "自动监测设置保存失败：" + error.Message;
+                MessageBox.Show(Status, "LinkPilot", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify();
+                return;
+            }
+            Notify();
+            if (value && SoftwareTraffic.Start.CanExecute(null))
+                SoftwareTraffic.Start.Execute(null);
+        }
+    }
+
     public string Status
     {
         get => status;
@@ -494,6 +531,20 @@ public sealed class MainViewModel : Observable, IDisposable
         {
             MessageBox.Show(
                 "无法读取开机自启动设置：" + error.Message,
+                "LinkPilot",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error
+            );
+        }
+        try
+        {
+            autoMonitorSoftwareTraffic =
+                Registry.GetValue(PreferencesKey, AutoMonitorValue, null) is null or 1;
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show(
+                "无法读取自动监测设置：" + error.Message,
                 "LinkPilot",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
@@ -651,6 +702,8 @@ public sealed class MainViewModel : Observable, IDisposable
             await ApplyAsync(next: null, global: false, automaticRestore: true);
         if (!disposed && lastScan == default)
             await RefreshAsync();
+        if (AutoMonitorSoftwareTraffic && SoftwareTraffic.Start.CanExecute(null))
+            await SoftwareTraffic.StartAsync();
     }
 
     /// <summary>按规范化路径去重，重复添加同一程序只刷新发现结果。</summary>
