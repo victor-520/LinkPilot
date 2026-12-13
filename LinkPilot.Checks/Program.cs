@@ -147,6 +147,12 @@ using (var server = ControlChannel.CreateServer("LinkPilot-check-" + Guid.NewGui
     Check(security.AreAccessRulesProtected, "管道 ACL 禁用继承");
 }
 Console.WriteLine("所有非破坏性检查通过；未创建网络过滤器。");
+
+/// <summary>
+/// 检查条件并输出通过结果
+/// </summary>
+/// <param name="ok">需要成立的检查条件</param>
+/// <param name="name">检查项名称</param>
 static void Check(bool ok, string name)
 {
     if (!ok)

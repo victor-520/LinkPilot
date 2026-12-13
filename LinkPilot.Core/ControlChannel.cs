@@ -7,21 +7,49 @@ using System.Text.Json;
 
 namespace LinkPilot.Core;
 
+/// <summary>
+/// 通过当前用户 ACL 受限的命名管道与管理员网络控制辅助进程通信
+/// </summary>
 public sealed class ControlChannel : IDisposable
 {
     #region Field
+    /// <summary>
+    /// 串行化对辅助进程的管道请求
+    /// </summary>
     private readonly SemaphoreSlim gate = new(1);
+
+    /// <summary>
+    /// 当前启动的管理员辅助进程
+    /// </summary>
     private Process? helper;
+
+    /// <summary>
+    /// 供管理员辅助进程连接的受限命名管道
+    /// </summary>
     private NamedPipeServerStream? pipe;
+
+    /// <summary>
+    /// 读取辅助进程响应的文本流
+    /// </summary>
     private StreamReader? reader;
+
+    /// <summary>
+    /// 向辅助进程发送请求的文本流
+    /// </summary>
     private StreamWriter? writer;
     #endregion
 
     #region Prop
+    /// <summary>
+    /// 管道已连接且管理员辅助进程仍在运行
+    /// </summary>
     public bool Connected => pipe?.IsConnected == true && helper?.HasExited == false;
     #endregion
 
     #region Override IDisposable
+    /// <summary>
+    /// 断开管道并释放辅助进程句柄
+    /// </summary>
     public void Dispose()
     {
         writer?.Dispose();
@@ -36,6 +64,11 @@ public sealed class ControlChannel : IDisposable
     #endregion
 
     #region 控制管道会话
+    /// <summary>
+    /// 创建仅允许当前用户 SID 访问的首实例命名管道服务端
+    /// </summary>
+    /// <param name="name">本次会话使用的管道名称</param>
+    /// <returns>已设置当前用户所有者和访问规则的双向管道</returns>
     public static NamedPipeServerStream CreateServer(string name)
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -58,6 +91,12 @@ public sealed class ControlChannel : IDisposable
         );
     }
 
+    /// <summary>
+    /// 以管理员身份处理主进程控制请求，退出时释放本进程拥有的规则
+    /// </summary>
+    /// <param name="name">主进程创建的随机管道名称</param>
+    /// <param name="parentId">发起请求的主界面进程 PID</param>
+    /// <returns>表示辅助进程请求循环完成的任务</returns>
     public static async Task RunBrokerAsync(string name, int parentId)
     {
         if (!name.StartsWith("LinkPilot-", StringComparison.Ordinal) || name.Length != 42)
@@ -220,6 +259,12 @@ public sealed class ControlChannel : IDisposable
     /// <param name="saved">已知精确 EXE 路径</param>
     /// <param name="expanded">待重新核对归属的软件身份</param>
     /// <returns>只读组件快照；不改变过滤器</returns>
+    /// <summary>
+    /// 请求管理员辅助进程重新扫描已保存路径及登记软件组件
+    /// </summary>
+    /// <param name="saved">已保存的精确程序路径</param>
+    /// <param name="expanded">需要扫描专属组件目录的软件登记</param>
+    /// <returns>管理员进程返回的软件扫描结果</returns>
     public async Task<ScanResult> ScanAsync(List<string> saved, List<SoftwareInstallation> expanded)
     {
         var reply = await ExchangeAsync(
@@ -232,6 +277,12 @@ public sealed class ControlChannel : IDisposable
         return reply.Scan;
     }
 
+    /// <summary>
+    /// 将启动、应用或释放网络策略请求发送给管理员辅助进程
+    /// </summary>
+    /// <param name="policy">待应用的策略；空值表示释放当前控制规则</param>
+    /// <param name="start">连接尚未建立时是否启动管理员辅助进程</param>
+    /// <returns>辅助进程返回的执行结果</returns>
     public async Task<Reply> SendAsync(Policy? policy, bool start) =>
         await ExchangeAsync(
             policy == null ? "status" : JsonSerializer.Serialize(policy),
@@ -239,12 +290,31 @@ public sealed class ControlChannel : IDisposable
             TimeSpan.FromSeconds(15)
         );
 
+    /// <summary>
+    /// 查询命名管道连接客户端的进程标识
+    /// </summary>
+    /// <param name="pipe">已连接管道的原生句柄</param>
+    /// <param name="pid">接收客户端进程标识</param>
+    /// <returns>查询成功时返回 <see langword="true"/></returns>
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint pid);
 
+    /// <summary>
+    /// 查询命名管道连接服务端的进程标识
+    /// </summary>
+    /// <param name="pipe">已连接管道的原生句柄</param>
+    /// <param name="pid">接收服务端进程标识</param>
+    /// <returns>查询成功时返回 <see langword="true"/></returns>
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
 
+    /// <summary>
+    /// 发送一条管道请求并在指定时限内读取响应
+    /// </summary>
+    /// <param name="request">序列化后的控制请求</param>
+    /// <param name="start">是否允许启动管理员辅助进程</param>
+    /// <param name="responseTimeout">等待辅助进程响应的时限</param>
+    /// <returns>反序列化后的控制响应</returns>
     private async Task<Reply> ExchangeAsync(string request, bool start, TimeSpan responseTimeout)
     {
         await gate.WaitAsync();

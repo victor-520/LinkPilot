@@ -15,38 +15,93 @@ using Microsoft.Win32;
 
 namespace LinkPilot;
 
+/// <summary>
+/// 将操作委托及可选的执行条件封装为 WPF 命令
+/// </summary>
 public sealed class ActionCommand(Action<object?> action, Func<bool>? can = null) : ICommand
 {
+    /// <summary>
+    /// 命令可执行状态变化时转发 WPF 命令管理器通知
+    /// </summary>
     #region Override ICommand
+    /// <summary>
+    /// WPF 命令可执行状态发生变化时触发
+    /// </summary>
     public event EventHandler? CanExecuteChanged
     {
         add => CommandManager.RequerySuggested += value;
         remove => CommandManager.RequerySuggested -= value;
     }
 
+    /// <summary>
+    /// 判断命令当前是否允许执行
+    /// </summary>
+    /// <param name="p">传递给命令的参数</param>
+    /// <returns>未提供条件函数时返回 <see langword="true"/>，否则返回条件函数的结果</returns>
     public bool CanExecute(object? p) => can?.Invoke() ?? true;
 
+    /// <summary>
+    /// 使用命令参数调用已配置的操作
+    /// </summary>
+    /// <param name="p">传递给命令操作的参数</param>
     public void Execute(object? p) => action(p);
     #endregion
 }
 
+/// <summary>
+/// 网络控制列表中的软件行，合并权限、运行状态、组件和流量显示
+/// </summary>
 public sealed class AppRow(SoftwareGroup app, string permission, bool pending = false) : Observable
 {
     #region Prop
+    /// <summary>
+    /// 软件最近一次采样的双向速率显示文本
+    /// </summary>
     private string trafficSpeed = "未开启监测";
+
+    /// <summary>
+    /// 组件列表是否在本次窗口会话中展开
+    /// </summary>
     private bool expanded;
+
+    /// <summary>
+    /// 软件最近一次采样的上传速率显示文本
+    /// </summary>
     private string uploadSpeed = "未开启监测";
+
+    /// <summary>
+    /// 软件最近一次采样的下载速率显示文本
+    /// </summary>
     private string downloadSpeed = "未开启监测";
+
+    /// <summary>
+    /// 软件是否包含可展开的多个组件
+    /// </summary>
     public bool CanExpand => Components.Count > 1;
 
+    /// <summary>
+    /// 当前软件分组确认归属的组件程序
+    /// </summary>
     public IReadOnlyList<DiscoveredApp> Components => app.Components;
 
+    /// <summary>
+    /// 当前尚未采集软件连接状态，固定显示为未采集
+    /// </summary>
     public string Connection => "未采集";
 
+    /// <summary>
+    /// 软件当前下载速率的显示文本
+    /// </summary>
     public string DownloadSpeed => downloadSpeed;
 
+    /// <summary>
+    /// 此行对应的软件分组和组件信息
+    /// </summary>
     public SoftwareGroup Group => app;
 
+    /// <summary>
+    /// 从软件主程序路径读取并冻结的界面图标
+    /// </summary>
     public ImageSource? Icon { get; } = LoadIcon(app.Path);
 
     /// <summary>
@@ -70,29 +125,60 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
     /// </summary>
     public bool IsRestricted => !pending && permission != "本工具未限制";
 
+    /// <summary>
+    /// 扫描时是否发现该软件任一组件正在运行
+    /// </summary>
     public bool IsRunning => app.Running;
 
+    /// <summary>
+    /// 软件分组的显示名称
+    /// </summary>
     public string Name => app.Name;
 
+    /// <summary>
+    /// 软件主程序的完整路径
+    /// </summary>
     public string Path => app.Path;
 
+    /// <summary>
+    /// 当前或待应用的软件网络限制状态
+    /// </summary>
     public string Permission =>
         pending && permission != "本工具未限制"
             ? (permission == "部分允许" ? "待应用 · 部分允许" : "待应用 · 阻止")
             : permission;
+
+    /// <summary>
+    /// 根据限制状态和待应用状态选择的界面强调色
+    /// </summary>
     public Brush PermissionBrush =>
         pending && permission != "本工具未限制" || permission == "部分允许" ? Brushes.Orange
         : Permission.Contains("阻止") ? Brushes.IndianRed
         : Brushes.LightSteelBlue;
 
+    /// <summary>
+    /// 面向列表显示的运行状态文本
+    /// </summary>
     public string Running => app.Running ? "● 正在运行" : "○ 未发现运行";
 
+    /// <summary>
+    /// 软件包含的关联程序数量摘要
+    /// </summary>
     public string Summary => CanExpand ? $"包含 {Components.Count} 个关联程序" : "单一程序";
 
+    /// <summary>
+    /// 根据当前限制状态显示相反的操作目标
+    /// </summary>
     public string ToggleText => permission == "本工具未限制" ? "禁止联网" : "允许联网";
 
+    /// <summary>
+    /// 软件最近一次采样的双向速率文本
+    /// </summary>
     public string TrafficSpeed => trafficSpeed;
 
+    /// <summary>
+    /// 软件当前上传速率的显示文本
+    /// </summary>
     public string UploadSpeed => uploadSpeed;
     #endregion
 
@@ -126,8 +212,16 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
 
     #region 软件图标
     [DllImport("user32.dll")]
+    /// <summary>
+    /// 释放由 Shell 图标查询返回的原生图标句柄
+    /// </summary>
     private static extern bool DestroyIcon(IntPtr icon);
 
+    /// <summary>
+    /// 从 Windows Shell 读取程序图标并转换为冻结的 WPF 图像
+    /// </summary>
+    /// <param name="path">程序文件路径</param>
+    /// <returns>成功读取的图标；无法读取时为空</returns>
     private static ImageSource? LoadIcon(string path)
     {
         var info = new ShellFileInfo();
@@ -154,6 +248,15 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    /// <summary>
+    /// 查询指定文件的 Shell 图标和文件信息
+    /// </summary>
+    /// <param name="path">待查询的文件路径</param>
+    /// <param name="attributes">文件属性参数</param>
+    /// <param name="info">接收 Shell 返回的图标和文件信息</param>
+    /// <param name="size">信息结构的字节数</param>
+    /// <param name="flags">请求的 Shell 信息类别</param>
+    /// <returns>非零句柄表示查询成功</returns>
     private static extern IntPtr SHGetFileInfo(
         string path,
         uint attributes,
@@ -166,77 +269,224 @@ public sealed class AppRow(SoftwareGroup app, string permission, bool pending = 
 
     #region 嵌套类型
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    /// <summary>
+    /// 与 Windows Shell 文件信息结构对应的互操作数据
+    /// </summary>
     private struct ShellFileInfo
     {
         #region Field
+        /// <summary>
+        /// Shell 返回的原生图标句柄，调用方负责释放
+        /// </summary>
         public IntPtr Icon;
+
+        /// <summary>
+        /// Shell 返回的图标列表索引
+        /// </summary>
         public int Index;
+
+        /// <summary>
+        /// Shell 返回的文件属性标志
+        /// </summary>
         public uint Attributes;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        /// <summary>
+        /// Shell 返回的文件显示名称
+        /// </summary>
         public string Display;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        /// <summary>
+        /// Shell 返回的文件类型名称
+        /// </summary>
         public string Type;
         #endregion
     }
     #endregion
 }
 
+/// <summary>
+/// 为界面绑定对象提供属性变更通知基类
+/// </summary>
 public abstract class Observable : INotifyPropertyChanged
 {
     #region Override INotifyPropertyChanged
+    /// <summary>
+    /// 属性值变化后触发
+    /// </summary>
     public event PropertyChangedEventHandler? PropertyChanged;
     #endregion
 
     #region 属性通知
+    /// <summary>
+    /// 发布指定属性或全部属性已变更的通知
+    /// </summary>
+    /// <param name="name">属性名称；省略时由编译器提供调用处成员名称，空字符串表示全部属性</param>
     protected void Notify([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new(name));
     #endregion
 }
 
+/// <summary>
+/// 汇总软件扫描、网络限制、流量采集和主界面设置状态
+/// </summary>
 public sealed class MainViewModel : Observable, IDisposable
 {
     #region Field
+    /// <summary>
+    /// 保存用户偏好设置的注册表路径
+    /// </summary>
     private const string PreferencesKey = @"HKEY_CURRENT_USER\Software\LinkPilot";
+
+    /// <summary>
+    /// 自动启动软件流量监测偏好的注册表值名称
+    /// </summary>
     private const string AutoMonitorValue = "AutoMonitorSoftwareTraffic";
+
+    /// <summary>
+    /// 定时刷新软件列表和应用控制策略
+    /// </summary>
     private readonly DispatcherTimer timer;
 
+    /// <summary>
+    /// 是否正在执行相互排斥的网络控制操作
+    /// </summary>
     private bool busy;
 
+    /// <summary>
+    /// 视图模型是否已释放
+    /// </summary>
     private bool disposed;
 
+    /// <summary>
+    /// 最近一次完整软件扫描完成时间
+    /// </summary>
     private DateTimeOffset lastScan;
+
+    /// <summary>
+    /// 当前后台定期检查任务
+    /// </summary>
     private Task? periodicCheck;
+
+    /// <summary>
+    /// 管理配置文件和操作日志
+    /// </summary>
     private readonly ConfigStore store = new();
+
+    /// <summary>
+    /// 当前控制会话中已经应用的策略
+    /// </summary>
     private Policy? active;
+
+    /// <summary>
+    /// 是否正在提交网络策略
+    /// </summary>
     private bool applying;
+
+    /// <summary>
+    /// 与管理员辅助进程通信的控制通道
+    /// </summary>
     private readonly ControlChannel control = new();
+
+    /// <summary>
+    /// 当前加载的持久化配置和快照
+    /// </summary>
     private Configuration configuration = new();
+
+    /// <summary>
+    /// 最近一次控制或策略操作的错误详情
+    /// </summary>
     private string? controlError;
+
+    /// <summary>
+    /// 最近一次软件扫描发现的分组
+    /// </summary>
     private List<SoftwareGroup> discovered = [];
+
+    /// <summary>
+    /// 最近一次软件扫描是否失败
+    /// </summary>
     private bool scanFailed;
+
+    /// <summary>
+    /// 当前是否正在扫描软件和进程
+    /// </summary>
     private bool scanning;
+
+    /// <summary>
+    /// 当前搜索词、列表筛选、状态和导航页名称
+    /// </summary>
     private string search = "",
         filter = "全部软件",
         status = "正在扫描…",
         page = "网络概览";
 
+    /// <summary>
+    /// 当前用户的启动项设置是否可读取和修改
+    /// </summary>
     private bool startupSettingsAvailable;
+
+    /// <summary>
+    /// 当前用户是否已启用登录启动
+    /// </summary>
     private bool startWithWindows;
+
+    /// <summary>
+    /// 当前流量统计子页面
+    /// </summary>
     private string trafficPage = "累计消耗";
+
+    /// <summary>
+    /// 配置是否成功读取且允许修改
+    /// </summary>
     private bool configurationHealthy = true;
+
+    /// <summary>
+    /// 是否启用下次程序启动时自动开始软件流量采集
+    /// </summary>
     private bool autoMonitorSoftwareTraffic = true;
     #endregion
 
     #region Prop
+    /// <summary>
+    /// 独立于网络控制的整机流量视图模型
+    /// </summary>
     public TrafficViewModel Traffic { get; } = new();
+
+    /// <summary>
+    /// 添加手动程序路径的命令
+    /// </summary>
     public ICommand Add { get; }
+
+    /// <summary>
+    /// 允许所有已发现软件联网的命令
+    /// </summary>
     public ICommand AllowAll { get; }
+
+    /// <summary>
+    /// 重新应用已保存策略的命令
+    /// </summary>
     public ICommand ApplySaved { get; }
+
+    /// <summary>
+    /// 按筛选条件呈现的软件列表视图
+    /// </summary>
     public ICollectionView AppsView { get; }
+
+    /// <summary>
+    /// 阻止所有已发现软件联网的命令
+    /// </summary>
     public ICommand BlockAll { get; }
+
+    /// <summary>
+    /// 当前配置文件的完整路径
+    /// </summary>
     public string ConfigurationPath => store.FilePath;
+
+    /// <summary>
+    /// 网络控制区域的状态标题
+    /// </summary>
     public string ControlHeading =>
         !configurationHealthy ? "配置读取失败，已禁用写操作"
         : applying ? "正在应用配置…"
@@ -246,6 +496,9 @@ public sealed class MainViewModel : Observable, IDisposable
         : HasSavedPolicy ? "已读取上次配置 · 本工具未限制联网"
         : "控制会话未启用";
 
+    /// <summary>
+    /// 网络控制区域的当前说明或操作等待提示
+    /// </summary>
     public string ControlHint =>
         applying
             ? "等待管理员授权及规则核对完成"
@@ -257,12 +510,30 @@ public sealed class MainViewModel : Observable, IDisposable
                     : "调整联网权限后会自动保存，重新打开 LinkPilot 时恢复"
                 );
 
+    /// <summary>
+    /// 当前导航页对应的网络控制区域可见性
+    /// </summary>
     public Visibility ControlVisibility =>
         Page == "网络控制" ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// 当前软件列表中的软件数量文本
+    /// </summary>
     public string Count => $"{Apps.Count} 款软件";
+
+    /// <summary>
+    /// 将当前策略切换为严格独占模式的命令
+    /// </summary>
     public ICommand Exclusive { get; }
+
+    /// <summary>
+    /// 退出严格独占模式并恢复基线的命令
+    /// </summary>
     public ICommand ExitExclusive { get; }
+
+    /// <summary>
+    /// 获取或设置软件列表筛选类别
+    /// </summary>
     public string Filter
     {
         get => filter;
@@ -274,7 +545,14 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 最近一次网络控制操作是否产生错误
+    /// </summary>
     public bool HasControlError => controlError != null;
+
+    /// <summary>
+    /// 当前是否存在已保存的非默认策略或可恢复快照
+    /// </summary>
     public bool HasSavedPolicy =>
         configuration.SavedAt != default
         || RequiresControl
@@ -282,15 +560,28 @@ public sealed class MainViewModel : Observable, IDisposable
         || configuration.Desired.SoftwareRules.Count != 0
         || configuration.Previous != null;
 
+    /// <summary>
+    /// 当前导航页是否显示说明区域
+    /// </summary>
     public Visibility InfoVisibility =>
         Page is "网络概览" or "网络控制" or "流量统计" or "设置"
             ? Visibility.Collapsed
             : Visibility.Visible;
 
+    /// <summary>
+    /// 当前可编辑策略是否处于严格独占模式
+    /// </summary>
     public bool IsExclusive => EditablePolicy.Mode == "exclusive";
+
+    /// <summary>
+    /// 当前流量统计页是否显示整机流量
+    /// </summary>
     public Visibility MachineTrafficVisibility =>
         TrafficPage == "整机流量" ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// 当前已应用或已保存策略的面向界面模式名称
+    /// </summary>
     public string Mode =>
         AppliedPolicy is not { } policy
             ? HasSavedPolicy && !RequiresControl
@@ -306,21 +597,42 @@ public sealed class MainViewModel : Observable, IDisposable
                 _ => "自定义规则",
             };
 
+    /// <summary>
+    /// 切换主导航页面的命令
+    /// </summary>
     public ICommand Navigate { get; }
+
+    /// <summary>
+    /// 软件列表为空时显示的说明或操作建议
+    /// </summary>
     public string NetworkEmptyDetail =>
         scanFailed ? Status
         : scanning ? "正在读取已登记软件和进程，请稍候。"
         : Search.Length != 0 || Filter != "全部软件" ? "尝试清空搜索，或切换至全部软件。"
         : "可以刷新列表，或手动添加 EXE。";
 
+    /// <summary>
+    /// 软件列表为空时显示的状态标题
+    /// </summary>
     public string NetworkEmptyHeading =>
         scanning ? "正在扫描软件…"
         : scanFailed ? "软件扫描失败"
         : Search.Length != 0 || Filter != "全部软件" ? "没有匹配的软件"
         : "尚未发现软件";
 
+    /// <summary>
+    /// 当前筛选条件下是否存在可见软件行
+    /// </summary>
     public bool NetworkHasVisibleRows => !AppsView.IsEmpty;
+
+    /// <summary>
+    /// 操作日志文件的完整路径
+    /// </summary>
     public string OperationLogPath => System.IO.Path.Combine(store.DirectoryPath, "operations.log");
+
+    /// <summary>
+    /// 获取或设置当前主导航页面
+    /// </summary>
     public string Page
     {
         get => page;
@@ -337,7 +649,14 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 统计历史、排行和趋势图的视图模型
+    /// </summary>
     public AnalyticsModel Analytics { get; }
+
+    /// <summary>
+    /// 当前页面显示的配置与恢复状态说明
+    /// </summary>
     public string PageInfo =>
         Page switch
         {
@@ -347,6 +666,9 @@ public sealed class MainViewModel : Observable, IDisposable
                 "控制范围与限制\n\n一款软件一行，允许、禁止和仅此软件统一控制已确认归属的组件。点击软件左侧箭头展开或折叠组件；扫描安装登记、应用包、服务、进程和保存路径，并定向扫描已配置软件的专属目录，不遍历整块磁盘。\n\n有软件规则的控制会话约每 15 秒扫描一次，新组件在发现并应用成功后继承规则，存在扫描间隔。未登记或归属不明确的程序单独显示，不按名称或进程父子关系强行合并。\n\n管理员控制会话会读取受保护组件；Clash 服务副本经二进制身份确认后与主软件关联。全禁存在放行软件或处于独占时，按服务身份及端口保留 DNS 查询、DHCP 地址获取和续租、系统 HTTP 联网检测，支持网卡断线后的网络恢复；纯全禁仅允许 DHCP 获取和续租 IP 地址，应用仍被阻止，Windows 可能显示“无 Internet 访问”。共享代理、VPN 和其他系统服务仍受限制。允许仅表示本工具未阻止，仍服从系统策略。\n\n实际连接状态尚未采集；进程运行、规则权限和连接状态互不等同。控制新连接，已有连接和第三方驱动行为需单独验收。",
         };
 
+    /// <summary>
+    /// 当前主导航页的副标题
+    /// </summary>
     public string PageSubtitle =>
         Page switch
         {
@@ -357,10 +679,29 @@ public sealed class MainViewModel : Observable, IDisposable
             _ => "管理启动偏好，了解控制范围与限制",
         };
 
+    /// <summary>
+    /// 刷新软件扫描结果的命令
+    /// </summary>
     public ICommand Refresh { get; }
+
+    /// <summary>
+    /// 恢复上次保存快照的命令
+    /// </summary>
     public ICommand Restore { get; }
+
+    /// <summary>
+    /// 最近一次扫描发现的运行中软件数量文本
+    /// </summary>
     public string RunningCount => $"{discovered.Count(x => x.Running)} 款运行中";
+
+    /// <summary>
+    /// 最近一次扫描发现的运行中软件数量
+    /// </summary>
     public int RunningSoftwareCount => discovered.Count(x => x.Running);
+
+    /// <summary>
+    /// 已保存策略的面向界面模式名称
+    /// </summary>
     public string SavedMode =>
         configuration.Desired.Mode switch
         {
@@ -369,7 +710,14 @@ public sealed class MainViewModel : Observable, IDisposable
             _ => "自定义规则",
         };
 
+    /// <summary>
+    /// 已保存的软件级规则数量
+    /// </summary>
     public int SavedRuleCount => configuration.Desired.SoftwareRules.Count;
+
+    /// <summary>
+    /// 获取或设置软件名称或路径搜索词
+    /// </summary>
     public string Search
     {
         get => search;
@@ -381,27 +729,70 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 当前选中的软件行
+    /// </summary>
     public AppRow? Selected { get; set; }
+
+    /// <summary>
+    /// 当前管理员控制通道是否已连接
+    /// </summary>
     public bool SessionConnected => control.Connected;
+
+    /// <summary>
+    /// 当前管理员控制会话的状态文本
+    /// </summary>
     public string SessionState =>
         !control.Connected ? "控制会话未启用"
         : AppliedPolicy == null ? "会话已连接，配置待应用"
         : "控制会话已连接";
 
+    /// <summary>
+    /// 设置软件列表筛选类别的命令
+    /// </summary>
     public ICommand SetFilter { get; }
+
+    /// <summary>
+    /// 当前页面是否显示设置区域
+    /// </summary>
     public Visibility SettingsVisibility =>
         Page == "设置" ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// 切换流量统计子页面的命令
+    /// </summary>
     public ICommand SetTrafficPage { get; }
+
+    /// <summary>
+    /// 查看所选软件组件路径的命令
+    /// </summary>
     public ICommand ShowPaths { get; }
+
+    /// <summary>
+    /// 是否存在可恢复配置快照的状态文本
+    /// </summary>
     public string SnapshotState =>
         configuration.Previous == null ? "暂无可恢复快照" : "可恢复上次配置";
 
+    /// <summary>
+    /// 当前软件列表中的软件数量
+    /// </summary>
     public int SoftwareCount => Apps.Count;
+
+    /// <summary>
+    /// 软件级流量监测视图模型
+    /// </summary>
     public SoftwareTrafficViewModel SoftwareTraffic { get; }
+
+    /// <summary>
+    /// 当前流量统计页是否显示软件流量
+    /// </summary>
     public Visibility SoftwareTrafficVisibility =>
         TrafficPage == "软件流量" ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// 当前程序是否能够读取和修改登录启动项
+    /// </summary>
     public bool StartupSettingsAvailable => startupSettingsAvailable;
 
     /// <summary>
@@ -440,6 +831,9 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 获取或设置是否在程序启动时自动开启软件流量监测
+    /// </summary>
     public bool AutoMonitorSoftwareTraffic
     {
         get => autoMonitorSoftwareTraffic;
@@ -473,6 +867,9 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 主窗口状态栏显示的最近操作结果
+    /// </summary>
     public string Status
     {
         get => status;
@@ -483,7 +880,14 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 切换所选软件联网限制状态的命令
+    /// </summary>
     public ICommand Toggle { get; }
+
+    /// <summary>
+    /// 当前软件扫描结果和控制权限列表
+    /// </summary>
     public ObservableCollection<AppRow> Apps { get; } = [];
 
     /// <summary>
@@ -503,9 +907,15 @@ public sealed class MainViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 当前导航页是否显示流量统计区域
+    /// </summary>
     public Visibility TrafficVisibility =>
         Page == "流量统计" ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// 仅在管理员控制通道连接时返回已确认应用的策略
+    /// </summary>
     private Policy? AppliedPolicy => control.Connected ? active : null;
 
     /// <summary>
@@ -513,14 +923,24 @@ public sealed class MainViewModel : Observable, IDisposable
     /// </summary>
     private Policy EditablePolicy => AppliedPolicy ?? configuration.Desired;
 
+    /// <summary>
+    /// 当前保存策略是否需要管理员控制会话
+    /// </summary>
     private bool RequiresControl => configuration.Desired.RequiresControl();
     #endregion
 
 
     #region Ctor
+    /// <summary>
+    /// 加载用户配置、初始化扫描和流量视图模型
+    /// </summary>
     public MainViewModel()
         : this(null) { }
 
+    /// <summary>
+    /// 使用指定数据目录初始化视图模型，供隔离的 UI 验收场景使用
+    /// </summary>
+    /// <param name="isolatedRoot">隔离配置和日志的根目录；空值表示使用默认用户目录</param>
     internal MainViewModel(string? isolatedRoot)
     {
         if (isolatedRoot != null)
@@ -684,6 +1104,9 @@ public sealed class MainViewModel : Observable, IDisposable
 
 
     #region Override IDisposable
+    /// <summary>
+    /// 停止定时任务并释放分析、流量和管理员控制资源
+    /// </summary>
     public void Dispose()
     {
         disposed = true;
@@ -712,7 +1135,10 @@ public sealed class MainViewModel : Observable, IDisposable
             await SoftwareTraffic.StartAsync();
     }
 
-    /// <summary>按规范化路径去重，重复添加同一程序只刷新发现结果。</summary>
+    /// <summary>
+    /// 按规范化路径去重并刷新手动添加程序的发现结果
+    /// </summary>
+    /// <param name="path">待添加的 EXE 路径</param>
     internal async Task AddManualAsync(string path)
     {
         await (periodicCheck ?? Task.CompletedTask);
@@ -728,6 +1154,10 @@ public sealed class MainViewModel : Observable, IDisposable
         await RefreshAsync();
     }
 
+    /// <summary>
+    /// 扫描软件及运行进程，并按当前策略更新显示和控制规则
+    /// </summary>
+    /// <returns>表示扫描和必要策略同步完成的任务</returns>
     public async Task RefreshAsync()
     {
         if (busy || disposed)
@@ -823,6 +1253,13 @@ public sealed class MainViewModel : Observable, IDisposable
         System.Text.Json.JsonSerializer.Serialize(first)
         == System.Text.Json.JsonSerializer.Serialize(second);
 
+    /// <summary>
+    /// 应用候选策略并在成功后持久化配置；失败时保留当前已生效状态
+    /// </summary>
+    /// <param name="next">候选策略；空值表示应用已保存策略</param>
+    /// <param name="global">是否为需要创建恢复快照的全局操作</param>
+    /// <param name="automaticRestore">是否为启动时自动恢复</param>
+    /// <returns>表示策略应用和持久化完成的任务</returns>
     private async Task ApplyAsync(Policy? next, bool global, bool automaticRestore = false)
     {
         if (busy || disposed)
@@ -978,6 +1415,10 @@ public sealed class MainViewModel : Observable, IDisposable
         return message + saveWarning + logWarning;
     }
 
+    /// <summary>
+    /// 定期核对控制会话和过滤器状态，并触发必要的软件刷新
+    /// </summary>
+    /// <returns>表示本次后台核对完成的任务</returns>
     private async Task CheckAsync()
     {
         busy = true;
@@ -1051,6 +1492,10 @@ public sealed class MainViewModel : Observable, IDisposable
         return failure == null ? "控制会话已关闭。" : $"回退规则失败，控制会话已关闭。{failure}";
     }
 
+    /// <summary>
+    /// 根据最新软件组件扫描结果同步当前已应用的软件级策略
+    /// </summary>
+    /// <returns>表示策略同步完成的任务</returns>
     private async Task SynchronizeAsync()
     {
         if (AppliedPolicy is not { } current)
@@ -1122,6 +1567,9 @@ public sealed class MainViewModel : Observable, IDisposable
         Notify(nameof(NetworkEmptyDetail));
     }
 
+    /// <summary>
+    /// 根据最近扫描结果和已保存策略重建界面软件行
+    /// </summary>
     private void Rebuild()
     {
         var selectedId = Selected?.Group.Id;

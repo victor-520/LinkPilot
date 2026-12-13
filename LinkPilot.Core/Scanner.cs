@@ -7,8 +7,23 @@ using Microsoft.Win32;
 
 namespace LinkPilot.Core;
 
+/// <summary>
+/// 从已保存路径、运行进程、安装登记和应用包发现的程序快照
+/// </summary>
+/// <param name="Path">程序完整路径</param>
+/// <param name="Name">程序显示名称</param>
+/// <param name="Running">扫描时是否正在运行</param>
+/// <param name="Source">发现该程序的来源说明</param>
 public sealed record DiscoveredApp(string Path, string Name, bool Running, string Source);
 
+/// <summary>
+/// 软件扫描结果、跳过数量、组件分组和不完整软件标识集合
+/// </summary>
+/// <param name="Apps">发现的独立程序</param>
+/// <param name="Skipped">无法读取或无效的来源数量</param>
+/// <param name="Software">按安装身份归组的软件</param>
+/// <param name="Installations">当前有效的软件安装登记</param>
+/// <param name="Incomplete">组件目录未能完整扫描的软件标识</param>
 public sealed record ScanResult(
     List<DiscoveredApp> Apps,
     int Skipped,
@@ -17,9 +32,19 @@ public sealed record ScanResult(
     HashSet<string> Incomplete
 );
 
+/// <summary>
+/// 发现本机程序并根据已登记的专属目录构建软件组件分组
+/// </summary>
 public static class Scanner
 {
     #region 软件发现与组件扫描
+    /// <summary>
+    /// 扫描本机运行程序和安装登记，并扩展请求软件的专属目录
+    /// </summary>
+    /// <param name="saved">已保存或手动添加的精确程序路径</param>
+    /// <param name="expanded">需要继续扫描组件的已登记软件</param>
+    /// <param name="registeredOnly">是否只接受调用方已登记的软件目录</param>
+    /// <returns>程序、软件分组、安装登记和不完整状态快照</returns>
     public static ScanResult Scan(
         IEnumerable<string> saved,
         IEnumerable<SoftwareInstallation>? expanded = null,
@@ -482,6 +507,11 @@ public static class Scanner
         return end >= 0 ? Policy.Normalize(value[..(end + 4)]) : null;
     }
 
+    /// <summary>
+    /// 判断路径是否经过目录联接或符号链接，避免扫描越出已登记目录
+    /// </summary>
+    /// <param name="path">待检查的文件或目录路径</param>
+    /// <returns>路径链中存在联接或符号链接时返回 <see langword="true"/></returns>
     private static bool Linked(string path)
     {
         FileSystemInfo? current = new FileInfo(path);
@@ -494,6 +524,11 @@ public static class Scanner
         return false;
     }
 
+    /// <summary>
+    /// 检查目录不存在或无法访问，以便将对应扫描登记标记为不完整
+    /// </summary>
+    /// <param name="path">待检查的目录路径</param>
+    /// <returns>目录缺失或无法安全确认时返回 <see langword="true"/></returns>
     private static bool MissingDirectory(string path)
     {
         try

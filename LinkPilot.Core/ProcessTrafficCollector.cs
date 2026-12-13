@@ -10,21 +10,59 @@ namespace LinkPilot.Core;
 public sealed class ProcessTrafficCollector : IDisposable
 {
     #region Field
+    /// <summary>
+    /// 保护事件计数、进程映射和失败状态的一致访问
+    /// </summary>
     private readonly object gate = new();
+
+    /// <summary>
+    /// 计算本次 ETW 会话的单调运行时长
+    /// </summary>
     private readonly Stopwatch clock = Stopwatch.StartNew();
+
+    /// <summary>
+    /// 按完整程序路径累计的当日网络事件字节
+    /// </summary>
     private readonly Dictionary<string, ProcessTrafficCounter> counters = new(
         StringComparer.OrdinalIgnoreCase
     );
+
+    /// <summary>
+    /// 按进程 ID 缓存进程句柄、路径和启动时刻以识别 PID 重用
+    /// </summary>
     private readonly Dictionary<int, (Process Process, string Path, DateTime Started)> processes =
     [];
+
+    /// <summary>
+    /// 消费 ETW 事件的专用后台任务
+    /// </summary>
     private readonly Task processing;
+
+    /// <summary>
+    /// 本采集器独占的随机命名内核 ETW 会话
+    /// </summary>
     private readonly TraceEventSession session;
+
+    /// <summary>
+    /// 当前计数所属的本地日期
+    /// </summary>
     private DateOnly date = DateOnly.FromDateTime(DateTime.Now);
+
+    /// <summary>
+    /// ETW 事件处理线程最近报告的失败
+    /// </summary>
     private string? failure;
+
+    /// <summary>
+    /// 因进程路径不可读取而无法归属的事件字节
+    /// </summary>
     private long unattributed;
     #endregion
 
     #region Ctor
+    /// <summary>
+    /// 创建独立内核网络事件会话并启动后台事件消费线程
+    /// </summary>
     public ProcessTrafficCollector()
     {
         session = new TraceEventSession(

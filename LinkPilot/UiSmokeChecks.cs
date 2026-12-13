@@ -14,6 +14,14 @@ namespace LinkPilot;
 internal static class UiSmokeChecks
 {
     #region UI 烟雾检查
+    /// <summary>
+    /// 在显式 UI 检查模式下验证窗口布局、导航和流量显示并保存报告
+    /// </summary>
+    /// <param name="window">待检查的已显示主窗口</param>
+    /// <param name="vm">窗口使用的主视图模型</param>
+    /// <param name="directory">保存检查报告和截图的目录</param>
+    /// <param name="firstBatch">是否执行首次布局检查批次</param>
+    /// <returns>表示界面检查完成的任务</returns>
     internal static async Task RunAsync(
         MainWindow window,
         MainViewModel vm,
@@ -415,6 +423,12 @@ internal static class UiSmokeChecks
         await File.WriteAllLinesAsync(Path.Combine(directory, "results.txt"), report);
     }
 
+    /// <summary>
+    /// 深度枚举可视树中指定类型的后代元素
+    /// </summary>
+    /// <typeparam name="T">要查找的依赖对象类型</typeparam>
+    /// <param name="parent">开始遍历的父级依赖对象</param>
+    /// <returns>可视树中匹配类型的后代元素</returns>
     private static IEnumerable<T> Descendants<T>(DependencyObject parent)
         where T : DependencyObject
     {

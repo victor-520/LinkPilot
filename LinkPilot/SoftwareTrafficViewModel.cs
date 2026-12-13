@@ -13,22 +13,81 @@ namespace LinkPilot;
 public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observable
 {
     #region Prop
+    /// <summary>
+    /// 当前显示的软件流量快照
+    /// </summary>
     private SoftwareTrafficReading current = reading;
+
+    /// <summary>
+    /// 软件下载速率格式化文本；首样本或监测停止时显示占位符
+    /// </summary>
     public string Download =>
         current.HasRate ? TrafficViewModel.FormatBytes(current.Download) + "/s" : "—";
+
+    /// <summary>
+    /// 软件下载速率数值，单位为字节每秒
+    /// </summary>
     public double DownloadRate => current.Download;
+
+    /// <summary>
+    /// 当前软件是否累计到非零流量
+    /// </summary>
     public bool HasTraffic => TotalBytes > 0;
+
+    /// <summary>
+    /// 软件分组的稳定标识
+    /// </summary>
     public string Id => current.Id;
+
+    /// <summary>
+    /// 软件显示名称
+    /// </summary>
     public string Name => current.Name;
+
+    /// <summary>
+    /// 软件主程序路径
+    /// </summary>
     public string Path => current.Path;
+
+    /// <summary>
+    /// 接收字节数的格式化文本
+    /// </summary>
     public string Received => TrafficViewModel.FormatBytes(current.Received);
+
+    /// <summary>
+    /// 接收累计字节数
+    /// </summary>
     public long ReceivedBytes => current.Received;
+
+    /// <summary>
+    /// 发送字节数的格式化文本
+    /// </summary>
     public string Sent => TrafficViewModel.FormatBytes(current.Sent);
+
+    /// <summary>
+    /// 发送累计字节数
+    /// </summary>
     public long SentBytes => current.Sent;
+
+    /// <summary>
+    /// 收发累计字节总数
+    /// </summary>
     public long TotalBytes => current.Received + current.Sent;
+
+    /// <summary>
+    /// 下载和上传速率之和，单位为字节每秒
+    /// </summary>
     public double TotalRate => current.Download + current.Upload;
+
+    /// <summary>
+    /// 软件上传速率格式化文本；首样本或监测停止时显示占位符
+    /// </summary>
     public string Upload =>
         current.HasRate ? TrafficViewModel.FormatBytes(current.Upload) + "/s" : "—";
+
+    /// <summary>
+    /// 软件上传速率数值，单位为字节每秒
+    /// </summary>
     public double UploadRate => current.Upload;
     #endregion
 
@@ -73,35 +132,120 @@ public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observa
 public sealed class SoftwareTrafficViewModel : Observable, IDisposable
 {
     #region Field
+    /// <summary>
+    /// 获取当前软件目录的函数，采样时用于归组进程路径
+    /// </summary>
     private readonly Func<IReadOnlyList<SoftwareGroup>> groups;
+
+    /// <summary>
+    /// 驱动软件流量的每秒采样
+    /// </summary>
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>
+    /// 对完整进程快照累计并计算软件速率
+    /// </summary>
     private SoftwareTrafficAggregator aggregator = new();
+
+    /// <summary>
+    /// 是否正在处理快照，防止重叠读取
+    /// </summary>
     private bool busy;
+
+    /// <summary>
+    /// 当前管理员采集通道；空值表示未运行
+    /// </summary>
     private ProcessTrafficChannel? channel;
+
+    /// <summary>
+    /// 当前采集状态或错误详情
+    /// </summary>
     private string state = "未开启软件流量监测";
+
+    /// <summary>
+    /// 是否已释放视图模型
+    /// </summary>
     private bool disposed;
+
+    /// <summary>
+    /// 当前采集时间、归属覆盖和数据完整性说明
+    /// </summary>
     private string coverage = "点击开始监测并完成管理员授权；累计从本次监测开始计算。";
+
+    /// <summary>
+    /// 最近一次启动或采集是否失败
+    /// </summary>
     private bool failed;
+
+    /// <summary>
+    /// 失败发生在已有有效采样之后
+    /// </summary>
     private bool failedAfterSample;
+
+    /// <summary>
+    /// 最近快照是否报告事件丢失
+    /// </summary>
     private bool hasLostEvents;
+
+    /// <summary>
+    /// 当前会话是否至少收到一份有效快照
+    /// </summary>
     private bool hasSample;
+
+    /// <summary>
+    /// 本次程序运行中是否尝试过启动监测
+    /// </summary>
     private bool hasStarted;
+
+    /// <summary>
+    /// 是否仅显示已采集到流量的软件
+    /// </summary>
     private bool showOnlyActive = true;
+
+    /// <summary>
+    /// 当前软件名称或路径搜索词
+    /// </summary>
     private string search = "";
+
+    /// <summary>
+    /// 尚未能归属到已知进程路径的字节数文本
+    /// </summary>
     private string unattributed = "—";
+
+    /// <summary>
+    /// 最近快照报告的丢失事件数量文本
+    /// </summary>
     private string eventsLost = "—";
+
+    /// <summary>
+    /// 监测状态或软件流量行更新时触发
+    /// </summary>
     public event Action? Updated;
+
+    /// <summary>
+    /// 收到完整快照和软件归组结果时触发
+    /// </summary>
     internal event Action<ProcessTrafficSnapshot, IReadOnlyList<SoftwareTrafficReading>>? Sampled;
 
     #endregion
     #region Prop
+    /// <summary>
+    /// 当前采集覆盖范围、累计时段和完整性说明
+    /// </summary>
     public string Coverage => coverage;
+
+    /// <summary>
+    /// 无可显示行时解释当前空状态的详细原因和操作提示
+    /// </summary>
     public string EmptyDetail =>
         IsStarting ? "请完成管理员授权，采集开始后此处将自动更新。"
         : failed ? "可在上方查看错误详情，确认后重新开始监测。"
         : IsRunning || Rows.Count != 0 ? "尝试清空搜索，或关闭仅显示已采集到流量的软件。"
         : "完成管理员授权后开始采集；此处不会将未知流量显示为 0。";
 
+    /// <summary>
+    /// 无可显示行时对应的状态标题
+    /// </summary>
     public string EmptyHeading =>
         IsStarting ? "正在启动软件流量监测"
         : failed
@@ -112,13 +256,44 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         : hasStarted ? "监测已停止，暂无采集数据"
         : "尚未开启软件流量监测";
 
+    /// <summary>
+    /// 最近一次采样报告的 ETW 丢失事件数量
+    /// </summary>
     public string EventsLost => eventsLost;
+
+    /// <summary>
+    /// 当前会话是否发生启动或采集错误
+    /// </summary>
     public bool HasFailed => failed;
+
+    /// <summary>
+    /// 最近一次采样是否报告事件丢失
+    /// </summary>
     public bool HasLostEvents => hasLostEvents;
+
+    /// <summary>
+    /// 当前筛选结果中是否存在可见行
+    /// </summary>
     public bool HasVisibleRows => !RowsView.IsEmpty;
+
+    /// <summary>
+    /// 采集通道已启动且至少收到一份快照
+    /// </summary>
     public bool IsCollecting => IsRunning && hasSample;
+
+    /// <summary>
+    /// 是否已建立采集通道
+    /// </summary>
     public bool IsRunning => channel != null;
+
+    /// <summary>
+    /// 采集通道已启动但尚未收到首份快照
+    /// </summary>
     public bool IsStarting => IsRunning && !hasSample;
+
+    /// <summary>
+    /// 面向界面的简短监测状态标签
+    /// </summary>
     public string MonitorLabel =>
         failed
             ? failedAfterSample
@@ -133,8 +308,20 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
                     : hasStarted
                         ? "已停止"
                         : "未开启";
+
+    /// <summary>
+    /// 当前已归组的软件流量行
+    /// </summary>
     public ObservableCollection<SoftwareTrafficRow> Rows { get; } = [];
+
+    /// <summary>
+    /// 最近一次快照计算出的软件流量结果
+    /// </summary>
     public IReadOnlyList<SoftwareTrafficReading> Readings { get; private set; } = [];
+
+    /// <summary>
+    /// 按搜索条件和活动状态筛选、排序后的软件行视图
+    /// </summary>
     public ICollectionView RowsView { get; }
 
     /// <summary>
@@ -154,6 +341,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 获取或设置是否隐藏尚无累计流量的软件
+    /// </summary>
     public bool ShowOnlyActive
     {
         get => showOnlyActive;
@@ -168,13 +358,32 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 请求启动管理员采集会话的命令
+    /// </summary>
     public ICommand Start { get; }
+
+    /// <summary>
+    /// 当前采集状态或错误详情
+    /// </summary>
     public string State => state;
+
+    /// <summary>
+    /// 停止当前采集会话的命令
+    /// </summary>
     public ICommand Stop { get; }
+
+    /// <summary>
+    /// 最近快照中未归属流量的格式化数量
+    /// </summary>
     public string Unattributed => unattributed;
 
     #endregion
     #region Ctor
+    /// <summary>
+    /// 创建软件流量监测视图模型并配置可筛选、排序的结果列表
+    /// </summary>
+    /// <param name="groups">获取当前已发现软件分组的函数</param>
     public SoftwareTrafficViewModel(Func<IReadOnlyList<SoftwareGroup>> groups)
     {
         this.groups = groups;

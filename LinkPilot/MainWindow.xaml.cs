@@ -11,26 +11,56 @@ namespace LinkPilot;
 public partial class MainWindow : Window
 {
     #region Field
+    /// <summary>
+    /// 提供通知区域图标和菜单入口
+    /// </summary>
     private readonly Forms.NotifyIcon tray;
 
+    /// <summary>
+    /// 通知区域图标使用的资源
+    /// </summary>
     private readonly System.Drawing.Icon trayIcon;
 
+    /// <summary>
+    /// 通知区域图标的快捷操作菜单
+    /// </summary>
     private readonly Forms.ContextMenuStrip trayMenu;
 
+    /// <summary>
+    /// 是否正在执行明确的应用退出流程
+    /// </summary>
     private bool exitRequested;
 
+    /// <summary>
+    /// 进入短布局前的说明区域显示状态
+    /// </summary>
     private bool? explanationBeforeShortLayout;
+
+    /// <summary>
+    /// 当前主窗口对应的浮动流量窗口
+    /// </summary>
     private FloatingTrafficWindow? floatingWindow;
+
+    /// <summary>
+    /// 隐藏到通知区域前需要恢复的窗口状态
+    /// </summary>
     private WindowState restoredState = WindowState.Normal;
     #endregion
 
     #region Prop
+    /// <summary>
+    /// 表示主窗口是否使用紧凑布局的依赖属性
+    /// </summary>
     public static readonly DependencyProperty IsCompactProperty = DependencyProperty.Register(
         nameof(IsCompact),
         typeof(bool),
         typeof(MainWindow),
         new PropertyMetadata(false)
     );
+
+    /// <summary>
+    /// 表示主窗口是否使用短布局的依赖属性
+    /// </summary>
     public static readonly DependencyProperty IsShortProperty = DependencyProperty.Register(
         nameof(IsShort),
         typeof(bool),
@@ -47,6 +77,9 @@ public partial class MainWindow : Window
         private set => SetValue(IsCompactProperty, value);
     }
 
+    /// <summary>
+    /// 获取窗口是否处于短布局
+    /// </summary>
     public bool IsShort
     {
         get => (bool)GetValue(IsShortProperty);
@@ -55,6 +88,9 @@ public partial class MainWindow : Window
     #endregion
 
     #region Ctor
+    /// <summary>
+    /// 初始化主窗口、托盘菜单和自适应布局事件
+    /// </summary>
     public MainWindow()
     {
         InitializeComponent();
@@ -85,6 +121,7 @@ public partial class MainWindow : Window
     #endregion
 
     #region Override Window
+    /// <inheritdoc />
     protected override void OnClosed(EventArgs e)
     {
         floatingWindow?.CloseForExit();
@@ -96,6 +133,10 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
+    /// <summary>
+    /// 根据退出请求决定退出程序或将主窗口隐藏到通知区域
+    /// </summary>
+    /// <param name="e">可取消的关闭事件参数</param>
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
@@ -107,6 +148,10 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 窗口状态变化后同步托盘显示和恢复状态
+    /// </summary>
+    /// <param name="e">状态变化事件参数</param>
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
@@ -161,6 +206,11 @@ public partial class MainWindow : Window
     #endregion
 
     #region 响应式布局
+    /// <summary>
+    /// 将数据网格列宽设置为固定值
+    /// </summary>
+    /// <param name="column">待调整的数据网格列</param>
+    /// <param name="width">列宽，单位为设备无关像素</param>
     private static void SetColumnWidth(DataGridColumn column, double width)
     {
         column.MinWidth = Math.Min(column.MinWidth, width);

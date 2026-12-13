@@ -14,18 +14,29 @@ namespace LinkPilot;
 public partial class FloatingTrafficWindow : Window
 {
     #region Field
+    /// <summary>
+    /// 用户请求退出应用时调用的操作
+    /// </summary>
     private readonly Action exit;
+
+    /// <summary>
+    /// 用户请求恢复主窗口时调用的操作
+    /// </summary>
     private readonly Action restore;
+
+    /// <summary>
+    /// 是否因应用明确退出而关闭浮动窗口
+    /// </summary>
     private bool closingForExit;
     #endregion
 
     #region Ctor
     /// <summary>
-    /// 关联现有整机统计及应用生命周期入口，不创建额外采样器
+    /// 创建显示整机实时速率的浮动窗口
     /// </summary>
-    /// <param name="traffic">主窗口使用的实时整机统计</param>
-    /// <param name="restore">恢复主窗口并隐藏小窗的入口</param>
-    /// <param name="exit">真正退出应用的入口</param>
+    /// <param name="traffic">整机网卡流量视图模型</param>
+    /// <param name="restore">恢复主窗口的操作</param>
+    /// <param name="exit">退出应用的操作</param>
     public FloatingTrafficWindow(TrafficViewModel traffic, Action restore, Action exit)
     {
         this.restore = restore;
@@ -74,10 +85,13 @@ public partial class FloatingTrafficWindow : Window
     }
 
     /// <summary>
-    /// 读取原生窗口矩形，避免将不同显示器的设备像素混作 WPF 单位
+    /// 查询窗口在屏幕坐标中的矩形边界
     /// </summary>
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    /// <param name="handle">目标窗口句柄</param>
+    /// <param name="bounds">接收窗口边界的结构</param>
+    /// <returns>查询成功时返回 <see langword="true"/></returns>
     private static extern bool GetWindowRect(IntPtr handle, out NativeRect bounds);
 
     /// <summary>
@@ -85,6 +99,17 @@ public partial class FloatingTrafficWindow : Window
     /// </summary>
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    /// <summary>
+    /// 设置窗口位置并保留原有大小、层级和激活状态
+    /// </summary>
+    /// <param name="handle">目标窗口句柄</param>
+    /// <param name="after">Z 顺序参考窗口</param>
+    /// <param name="x">窗口左边界屏幕坐标</param>
+    /// <param name="y">窗口上边界屏幕坐标</param>
+    /// <param name="width">窗口宽度</param>
+    /// <param name="height">窗口高度</param>
+    /// <param name="flags">位置调整标志</param>
+    /// <returns>调整成功时返回 <see langword="true"/></returns>
     private static extern bool SetWindowPos(
         IntPtr handle,
         IntPtr after,
@@ -152,6 +177,9 @@ public partial class FloatingTrafficWindow : Window
     /// <summary>
     /// 右键菜单复用退出入口，统一释放托盘和采样资源
     /// </summary>
+    /// <summary>
+    /// 处理浮窗退出按钮操作
+    /// </summary>
     private void ExitApplication(object sender, RoutedEventArgs e) => exit();
 
     /// <summary>
@@ -167,9 +195,24 @@ public partial class FloatingTrafficWindow : Window
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
+        /// <summary>
+        /// 左边界坐标
+        /// </summary>
         public int Left;
+
+        /// <summary>
+        /// 上边界坐标
+        /// </summary>
         public int Top;
+
+        /// <summary>
+        /// 右边界坐标
+        /// </summary>
         public int Right;
+
+        /// <summary>
+        /// 下边界坐标
+        /// </summary>
         public int Bottom;
     }
     #endregion

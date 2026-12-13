@@ -3,10 +3,15 @@ using System.Windows.Media;
 
 namespace LinkPilot;
 
-/// <summary>固定绘图边界，双线共用纵轴，缺失样本断开。</summary>
+/// <summary>
+/// 将速率样本绘制为固定尺寸的趋势图或流量占比环图
+/// </summary>
 internal static class TrafficCharts
 {
     #region Field
+    /// <summary>
+    /// 趋势线和占比环图依次使用的强调色
+    /// </summary>
     private static readonly Brush[] colors =
     {
         Brushes.DeepSkyBlue,
@@ -18,6 +23,13 @@ internal static class TrafficCharts
     #endregion
 
     #region 图表
+    /// <summary>
+    /// 绘制下载和上传速率曲线；负值样本会断开对应曲线
+    /// </summary>
+    /// <param name="samples">按时间顺序排列的下载和上传速率，负值表示无效样本</param>
+    /// <param name="capacity">横轴可容纳的采样点数</param>
+    /// <param name="grid">是否绘制网格背景</param>
+    /// <returns>已冻结、可安全绑定到界面的趋势图像</returns>
     internal static DrawingImage Trend(
         IEnumerable<(double Down, double Up)> samples,
         int capacity,
@@ -64,6 +76,11 @@ internal static class TrafficCharts
         return Image(group);
     }
 
+    /// <summary>
+    /// 绘制最多四个软件占比的环形图
+    /// </summary>
+    /// <param name="shares">按显示顺序排列的流量占比</param>
+    /// <returns>已冻结、可安全绑定到界面的占比图像</returns>
     internal static DrawingImage Ring(IEnumerable<double> shares)
     {
         var group = new DrawingGroup();
@@ -97,6 +114,11 @@ internal static class TrafficCharts
         return Image(group);
     }
 
+    /// <summary>
+    /// 将绘图组封装为冻结的图像对象，供界面跨线程读取
+    /// </summary>
+    /// <param name="group">待封装的绘图内容</param>
+    /// <returns>冻结后的绘图图像</returns>
     private static DrawingImage Image(DrawingGroup group)
     {
         var image = new DrawingImage(group);

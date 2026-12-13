@@ -9,6 +9,8 @@ namespace LinkPilot;
 /// <summary>
 /// 可选择的网卡范围；空标识表示汇总全部已连接的非回环网卡
 /// </summary>
+/// <param name="Id">网卡标识；空字符串表示汇总范围</param>
+/// <param name="Name">选择列表中的显示名称</param>
 public sealed record NetworkChoice(string Id, string Name);
 
 /// <summary>
@@ -17,29 +19,98 @@ public sealed record NetworkChoice(string Id, string Name);
 public sealed class TrafficViewModel : Observable, IDisposable
 {
     #region Field
+    /// <summary>
+    /// 每秒触发一次整机网卡采样
+    /// </summary>
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>
+    /// 为采样间隔提供不受系统时间调整影响的单调时钟
+    /// </summary>
     private readonly Stopwatch clock = Stopwatch.StartNew();
+
+    /// <summary>
+    /// 将网卡累计计数转换为本次运行中的每日流量和速率
+    /// </summary>
     private TrafficAccumulator accumulator = new();
+
+    /// <summary>
+    /// 当前所选网卡范围的最新采样结果
+    /// </summary>
     private TrafficReading reading = new(0, 0, 0, 0, false, 0);
+
+    /// <summary>
+    /// 当前范围是否有可读取的网卡计数
+    /// </summary>
     private bool available;
+
+    /// <summary>
+    /// 视图模型是否已释放，释放后丢弃后台采样结果
+    /// </summary>
     private bool disposed;
+
+    /// <summary>
+    /// 当前采集状态及可能的不完整提示
+    /// </summary>
     private string state = "正在读取网卡…";
+
+    /// <summary>
+    /// 是否已有采样任务在运行，避免定时器重入
+    /// </summary>
     private bool sampling;
+
+    /// <summary>
+    /// 当前选中的网卡范围
+    /// </summary>
     private NetworkChoice selected;
+
+    /// <summary>
+    /// 当前范围中成功读取的网卡名称
+    /// </summary>
     private string adapters = "等待首个样本";
+
+    /// <summary>
+    /// 最近一次采样完成的本地时刻文本
+    /// </summary>
     private string updated = "—";
 
     #endregion
     #region Prop
+    /// <summary>
+    /// 当前范围的原始累计值和速率结果，供分析视图读取
+    /// </summary>
     internal TrafficReading Latest => reading;
+
+    /// <summary>
+    /// 当前范围内成功读取的网卡名称
+    /// </summary>
     public string Adapters => adapters;
+
+    /// <summary>
+    /// 当日累计统计日期、范围和采样缺口数量
+    /// </summary>
     public string Coverage =>
         $"{DateTime.Now:yyyy-MM-dd} · 本次运行 / 当前范围 · {reading.Gaps} 个采样缺口";
+
+    /// <summary>
+    /// 当前下载速率；无可用速率时显示占位符
+    /// </summary>
     public string Download =>
         available && reading.HasRate ? FormatBytes(reading.Download) + "/s" : "—";
+
+    /// <summary>
+    /// 已发现的网卡选择项，包含汇总全部网卡的选项
+    /// </summary>
     public ObservableCollection<NetworkChoice> Interfaces { get; } = [new("", "全部已连接网卡")];
+
+    /// <summary>
+    /// 当前范围内当日接收字节数的格式化文本
+    /// </summary>
     public string Received => FormatBytes(reading.Received);
 
+    /// <summary>
+    /// 获取或设置当前统计范围；切换后当日累计从新基线重新开始
+    /// </summary>
     public NetworkChoice Selected
     {
         get => selected;
@@ -58,15 +129,42 @@ public sealed class TrafficViewModel : Observable, IDisposable
             Publish();
         }
     }
+
+    /// <summary>
+    /// 当前范围内当日发送字节数的格式化文本
+    /// </summary>
     public string Sent => FormatBytes(reading.Sent);
+
+    /// <summary>
+    /// 当前上传和下载速率的组合文本
+    /// </summary>
     public string Speed => $"↑ {Upload}  /  ↓ {Download}";
+
+    /// <summary>
+    /// 当前采集状态文本
+    /// </summary>
     public string State => state;
+
+    /// <summary>
+    /// 当前范围内当日收发字节总数的格式化文本
+    /// </summary>
     public string Total => FormatBytes((double)reading.Received + reading.Sent);
+
+    /// <summary>
+    /// 最近一次采样完成的本地时间文本
+    /// </summary>
     public string Updated => updated;
+
+    /// <summary>
+    /// 当前上传速率；无可用速率时显示占位符
+    /// </summary>
     public string Upload => available && reading.HasRate ? FormatBytes(reading.Upload) + "/s" : "—";
 
     #endregion
     #region Ctor
+    /// <summary>
+    /// 初始化整机流量采样并启动一秒定时刷新
+    /// </summary>
     public TrafficViewModel()
     {
         selected = Interfaces[0];

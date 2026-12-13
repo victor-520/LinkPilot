@@ -5,6 +5,10 @@ namespace LinkPilot.Core;
 /// <summary>
 /// 网卡快照与读取失败数；缺失计数表示不可用，不能冒充零流量
 /// </summary>
+/// <param name="Counters">成功读取的网卡计数</param>
+/// <param name="Failed">读取失败的网卡数</param>
+/// <param name="LocalTime">采样完成时的本地日期时间</param>
+/// <param name="Elapsed">采样完成时的单调时钟刻度</param>
 public sealed record NetworkSample(
     IReadOnlyList<NetworkCounter> Counters,
     int Failed,

@@ -8,13 +8,31 @@ namespace LinkPilot;
 internal sealed class SingleInstance : IDisposable
 {
     #region Field
+    /// <summary>
+    /// 用于通知同一用户会话中主实例激活窗口的自动重置事件
+    /// </summary>
     private readonly EventWaitHandle activation;
+
+    /// <summary>
+    /// 按当前用户 SID 隔离的主实例互斥锁
+    /// </summary>
     private readonly Mutex mutex;
+
+    /// <summary>
+    /// 后台监听激活事件的注册句柄
+    /// </summary>
     private RegisteredWaitHandle? registration;
+
+    /// <summary>
+    /// 当前实例是否持有互斥锁
+    /// </summary>
     private bool owned;
     #endregion
 
     #region Ctor
+    /// <summary>
+    /// 为当前用户 SID 创建单实例互斥锁和窗口激活事件
+    /// </summary>
     public SingleInstance()
     {
         using var identity = WindowsIdentity.GetCurrent();

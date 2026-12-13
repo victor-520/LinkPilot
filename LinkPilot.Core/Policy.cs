@@ -2,17 +2,35 @@ using System.Text.Json;
 
 namespace LinkPilot.Core;
 
+/// <summary>
+/// 持久化的当前联网策略、独占基线和可恢复快照
+/// </summary>
 public sealed record Configuration
 {
     #region Prop
+    /// <summary>
+    /// 下次启动时恢复的期望策略
+    /// </summary>
     public Policy Desired { get; set; } = new();
 
+    /// <summary>
+    /// 进入严格独占模式前保存的策略基线
+    /// </summary>
     public Policy? ExclusiveBaseline { get; set; }
 
+    /// <summary>
+    /// 用户手动添加并保留的程序路径
+    /// </summary>
     public List<string> Manual { get; set; } = [];
 
+    /// <summary>
+    /// 最近一次全局策略操作前的可恢复快照
+    /// </summary>
     public Policy? Previous { get; set; }
 
+    /// <summary>
+    /// 最近一次写入配置的时间
+    /// </summary>
     public DateTimeOffset SavedAt { get; set; }
     #endregion
 
@@ -69,11 +87,20 @@ public enum NetworkSupport
     ConnectivityProfile,
 }
 
+/// <summary>
+/// 以精确程序路径和软件成员快照描述的联网限制策略
+/// </summary>
 public sealed class Policy
 {
     #region Prop
+    /// <summary>
+    /// 策略模式：custom 为按路径自定义，all 为默认阻止，exclusive 为仅目标程序例外
+    /// </summary>
     public string Mode { get; set; } = "custom";
 
+    /// <summary>
+    /// 自定义模式中需要阻止的程序路径
+    /// </summary>
     public List<string> Blocked { get; set; } = [];
 
     /// <summary>
@@ -85,23 +112,51 @@ public sealed class Policy
     /// 软件级意图；旧配置缺省为空，保留原有按路径规则直到用户统一整组
     /// </summary>
     public List<SoftwareRule> SoftwareRules { get; set; } = [];
+
+    /// <summary>
+    /// 严格独占模式中允许联网的组件路径快照
+    /// </summary>
     public List<string> ExclusivePaths { get; set; } = [];
+
+    /// <summary>
+    /// 旧版严格独占策略的目标程序路径
+    /// </summary>
     public string? Target { get; set; }
     #endregion
 
 
     #region 路径比较
+    /// <summary>
+    /// 展开环境变量并将路径转换为完整路径形式
+    /// </summary>
+    /// <param name="path">待规范化的程序路径</param>
+    /// <returns>规范化后的完整路径</returns>
     public static string Normalize(string path) =>
         Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
 
+    /// <summary>
+    /// 按 Windows 路径大小写规则比较两个规范化路径
+    /// </summary>
+    /// <param name="a">第一个程序路径</param>
+    /// <param name="b">第二个程序路径</param>
+    /// <returns>规范化路径相同时返回 <see langword="true"/></returns>
     public static bool SamePath(string a, string b) =>
         StringComparer.OrdinalIgnoreCase.Equals(Normalize(a), Normalize(b));
     #endregion
 
 
     #region 规则编辑
+    /// <summary>
+    /// 通过 JSON 深拷贝策略，隔离后续编辑与原对象
+    /// </summary>
+    /// <returns>内容相同且对象相互独立的策略</returns>
     public Policy Copy() => JsonSerializer.Deserialize<Policy>(JsonSerializer.Serialize(this))!;
 
+    /// <summary>
+    /// 创建仅允许指定软件组件联网的严格独占策略
+    /// </summary>
+    /// <param name="group">作为独占目标的软件分组</param>
+    /// <returns>新的严格独占策略</returns>
     public Policy OnlySoftware(SoftwareGroup group) =>
         new()
         {
@@ -114,6 +169,8 @@ public sealed class Policy
     /// <summary>
     /// 按新扫描快照更新已保存的软件成员；暂时缺失的软件保留意图但不继续放行失效成员
     /// </summary>
+    /// <param name="groups">当前扫描发现的软件分组</param>
+    /// <returns>按新成员快照更新后的策略副本</returns>
     public Policy Reconcile(IEnumerable<SoftwareGroup> groups)
     {
         var next = Copy();
@@ -143,6 +200,9 @@ public sealed class Policy
     /// <summary>
     /// 返回整组统一后的新策略，清除本组旧路径例外；不修改旧快照
     /// </summary>
+    /// <param name="group">需要统一设置的软件分组</param>
+    /// <param name="blocked">是否阻止该软件组联网</param>
+    /// <returns>更新后的策略副本</returns>
     public Policy SetSoftware(SoftwareGroup group, bool blocked)
     {
         if (Mode is not ("custom" or "all"))
@@ -207,6 +267,11 @@ public sealed class Policy
             _ => throw new InvalidOperationException("未知策略模式。"),
         };
 
+    /// <summary>
+    /// 汇总软件各组件在当前策略下的联网限制状态
+    /// </summary>
+    /// <param name="group">待检查的软件分组</param>
+    /// <returns>本工具未限制、本工具阻止或部分允许</returns>
     public string Permission(SoftwareGroup group)
     {
         var blocked = group.Components.Count(x => IsBlocked(x.Path));
@@ -224,6 +289,10 @@ public sealed class Policy
         || Blocked.Count != 0
         || SoftwareRules.Any(rule => rule.Blocked);
 
+    /// <summary>
+    /// 合并旧式路径规则和软件成员快照，得到当前模式下的有效路径集合
+    /// </summary>
+    /// <returns>已规范化且忽略大小写的有效路径</returns>
     private HashSet<string> EffectivePaths()
     {
         var paths = (Mode == "all" ? Allowed : Blocked)
@@ -241,6 +310,10 @@ public sealed class Policy
 
 
     #region 过滤计划
+    /// <summary>
+    /// 将策略转换为供 WFP 安装的精确应用过滤计划
+    /// </summary>
+    /// <returns>应用阻止、放行和必要系统网络例外的过滤计划</returns>
     public List<RulePlan> Plan()
     {
         if (
@@ -319,6 +392,11 @@ public sealed class Policy
 /// <summary>
 /// 精确路径规则；DnsOnly 限定 DNS 查询，Support 限定系统重连依赖，不放开整个宿主
 /// </summary>
+/// <param name="Path">精确匹配的程序路径；空值表示不限定应用</param>
+/// <param name="NotEqual">是否使用反向路径匹配</param>
+/// <param name="Permit">匹配后是否允许连接</param>
+/// <param name="DnsOnly">是否为受限 DNS 服务例外</param>
+/// <param name="Support">所需的固定系统网络依赖类别</param>
 public sealed record RulePlan(
     string? Path,
     bool NotEqual,
@@ -327,27 +405,49 @@ public sealed record RulePlan(
     NetworkSupport Support = NetworkSupport.None
 );
 
+/// <summary>
+/// 管理员辅助进程返回的操作状态、过滤器数量和可选扫描结果
+/// </summary>
+/// <param name="Ok">操作是否成功</param>
+/// <param name="Message">操作结果或错误说明</param>
+/// <param name="Filters">当前安装的过滤器数量</param>
+/// <param name="Scan">请求扫描时返回的扫描结果</param>
 public sealed record Reply(bool Ok, string Message, int Filters = 0, ScanResult? Scan = null);
 
 /// <summary>
 /// 经认证管道请求管理员只读扫描；目录归属由控制端重新核对本机登记
 /// </summary>
+/// <param name="Saved">已保存的精确程序路径</param>
+/// <param name="Expanded">需要展开扫描的软件安装登记</param>
 public sealed record ScanRequest(List<string> Saved, List<SoftwareInstallation> Expanded);
 
+/// <summary>
+/// 读取和安全保存 LinkPilot 配置，并追加本地操作日志
+/// </summary>
 public sealed class ConfigStore
 {
     #region Prop
+    /// <summary>
+    /// 配置文件和操作日志所在的应用数据目录
+    /// </summary>
     public string DirectoryPath { get; init; } =
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "LinkPilot"
         );
 
+    /// <summary>
+    /// 持久化配置 JSON 文件的完整路径
+    /// </summary>
     public string FilePath => Path.Combine(DirectoryPath, "configuration.json");
     #endregion
 
 
     #region 配置读写
+    /// <summary>
+    /// 读取并验证配置；文件不存在时返回默认配置
+    /// </summary>
+    /// <returns>已验证的配置对象</returns>
     public Configuration Load()
     {
         string text;
@@ -372,6 +472,10 @@ public sealed class ConfigStore
         return config;
     }
 
+    /// <summary>
+    /// 同步保存配置并等待文件替换完成
+    /// </summary>
+    /// <param name="config">待持久化的配置</param>
     public void Save(Configuration config) => SaveAsync(config).GetAwaiter().GetResult();
 
     /// <summary>
@@ -479,6 +583,10 @@ public sealed class ConfigStore
 
 
     #region 操作日志
+    /// <summary>
+    /// 将操作信息追加到本地日志文件
+    /// </summary>
+    /// <param name="message">待记录的操作信息</param>
     public void Log(string message)
     {
         Directory.CreateDirectory(DirectoryPath);

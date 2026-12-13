@@ -5,16 +5,37 @@ using System.Security.Principal;
 
 namespace LinkPilot.Core;
 
+/// <summary>
+/// 通过 Windows Filtering Platform 动态子层安装、核对和释放本工具的网络过滤器
+/// </summary>
 public sealed class Wfp : IDisposable
 {
     #region Field
     // FWP_SID 为 13；这里传入的是安全描述符 Blob，必须使用 FWP_SECURITY_DESCRIPTOR_TYPE 14。
+    /// <summary>
+    /// WFP 安全描述符值的原生类型编号
+    /// </summary>
     private const uint SecurityDescriptorType = 14;
 
+    /// <summary>
+    /// 当前实例创建的 WFP 子层标识
+    /// </summary>
     private readonly Guid sublayer = Guid.NewGuid();
+    /// <summary>
+    /// 当前实例已安装的过滤器标识，供核对与替换策略时使用
+    /// </summary>
     private List<ulong> ids = [];
+    /// <summary>
+    /// WFP 应用程序标识条件的原生字段键
+    /// </summary>
     private static readonly Guid AppId = new("d78e1e87-8644-4ea5-9437-d809ecefc971");
+    /// <summary>
+    /// 本工具用于应用流量规则的 IPv4 / IPv6 ALE 入站和出站层
+    /// </summary>
     private IntPtr engine;
+    /// <summary>
+    /// 本工具用于应用流量规则的四个 ALE 过滤层标识
+    /// </summary>
     private static readonly Guid[] Layers =
     [
         new("c38d57d1-05a7-4c33-904f-7fbceee60e82"),
@@ -25,6 +46,9 @@ public sealed class Wfp : IDisposable
     #endregion
 
     #region Ctor
+    /// <summary>
+    /// 打开动态 WFP 引擎会话并创建本工具专属子层
+    /// </summary>
     public Wfp()
     {
         var session = new Session
@@ -53,6 +77,9 @@ public sealed class Wfp : IDisposable
     #endregion
 
     #region Override IDisposable
+    /// <summary>
+    /// 关闭当前 WFP 引擎句柄
+    /// </summary>
     public void Dispose()
     {
         if (engine != IntPtr.Zero)
@@ -110,6 +137,11 @@ public sealed class Wfp : IDisposable
         _ => throw new InvalidOperationException("未知系统网络依赖。"),
     };
 
+    /// <summary>
+    /// 返回系统网络依赖对应的服务名、传输协议和端口
+    /// </summary>
+    /// <param name="support">系统网络依赖类别</param>
+    /// <returns>服务名、IP 协议号、远端端口和本地端口；本地端口为零表示不限定</returns>
     private static (string Service, byte Protocol, ushort RemotePort, ushort LocalPort) SupportDefinition(
         NetworkSupport support
     ) => support switch
@@ -121,6 +153,15 @@ public sealed class Wfp : IDisposable
         _ => throw new InvalidOperationException("未知系统网络依赖。"),
     };
 
+    /// <summary>
+    /// 构造同时限定宿主应用、服务 SID、协议和远端端口的 WFP 条件
+    /// </summary>
+    /// <param name="appBlob">宿主程序的 WFP 应用标识内存</param>
+    /// <param name="serviceDescriptor">对应服务 SID 的安全描述符内存</param>
+    /// <param name="protocol">TCP 6 或 UDP 17</param>
+    /// <param name="remotePort">远端传输端口</param>
+    /// <param name="localPort">本地端口；零表示不添加本地端口条件</param>
+    /// <returns>用于 AND 匹配的条件数组</returns>
     private static Condition[] BuildServiceConditions(
         IntPtr appBlob,
         IntPtr serviceDescriptor,
@@ -231,6 +272,11 @@ public sealed class Wfp : IDisposable
         };
     }
 
+    /// <summary>
+    /// 在 WFP 事务中替换本实例拥有的过滤器并应用指定策略
+    /// </summary>
+    /// <param name="policy">待转换为动态过滤器的网络策略</param>
+    /// <returns>成功安装的过滤器数量</returns>
     public int Apply(Policy policy)
     {
         var plans = policy.Plan();
@@ -339,6 +385,10 @@ public sealed class Wfp : IDisposable
         return Verify();
     }
 
+    /// <summary>
+    /// 查询并核对当前实例登记的过滤器仍存在于 WFP 中
+    /// </summary>
+    /// <returns>核对通过的过滤器数量</returns>
     public int Verify()
     {
         foreach (var id in ids)
@@ -349,6 +399,10 @@ public sealed class Wfp : IDisposable
         return ids.Count;
     }
 
+    /// <summary>
+    /// 将非零 WFP 错误码转换为 Windows 异常
+    /// </summary>
+    /// <param name="result">WFP API 返回的状态码</param>
     private static void Check(uint result)
     {
         if (result != 0)
@@ -358,9 +412,23 @@ public sealed class Wfp : IDisposable
             );
     }
 
+    /// <summary>
+    /// 关闭 Windows Filtering Platform 引擎会话
+    /// </summary>
+    /// <param name="engine">待关闭的引擎句柄</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmEngineClose0(IntPtr engine);
 
+    /// <summary>
+    /// 打开 Windows Filtering Platform 引擎会话
+    /// </summary>
+    /// <param name="server">远程服务器名称；空值表示本机</param>
+    /// <param name="auth">RPC 身份验证服务类型</param>
+    /// <param name="identity">RPC 身份验证身份结构地址</param>
+    /// <param name="session">动态或持久会话配置</param>
+    /// <param name="engine">接收已打开的引擎句柄</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
     private static extern uint FwpmEngineOpen0(
         string? server,
@@ -370,6 +438,14 @@ public sealed class Wfp : IDisposable
         out IntPtr engine
     );
 
+    /// <summary>
+    /// 将过滤器加入指定 WFP 引擎
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <param name="filter">待添加的原生过滤器描述</param>
+    /// <param name="security">过滤器安全描述符；空值表示默认安全性</param>
+    /// <param name="id">接收新过滤器标识</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmFilterAdd0(
         IntPtr engine,
@@ -378,149 +454,354 @@ public sealed class Wfp : IDisposable
         out ulong id
     );
 
+    /// <summary>
+    /// 按标识从指定 WFP 引擎删除过滤器
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <param name="id">待删除的过滤器标识</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmFilterDeleteById0(IntPtr engine, ulong id);
 
+    /// <summary>
+    /// 按标识从指定 WFP 引擎读取过滤器描述
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <param name="id">待查询的过滤器标识</param>
+    /// <param name="filter">接收由 WFP 分配的过滤器描述指针</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmFilterGetById0(IntPtr engine, ulong id, out IntPtr filter);
 
+    /// <summary>
+    /// 释放由 WFP API 分配的原生内存
+    /// </summary>
+    /// <param name="memory">需要释放的内存地址</param>
     [DllImport("fwpuclnt.dll")]
     private static extern void FwpmFreeMemory0(ref IntPtr memory);
 
+    /// <summary>
+    /// 根据 EXE 路径获取 WFP 应用标识 Blob
+    /// </summary>
+    /// <param name="path">程序完整路径</param>
+    /// <param name="blob">接收由 WFP 分配的应用标识 Blob 指针</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)]
     private static extern uint FwpmGetAppIdFromFileName0(string path, out IntPtr blob);
 
+    /// <summary>
+    /// 将子层描述加入指定 WFP 引擎
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <param name="layer">待添加的子层描述</param>
+    /// <param name="security">子层安全描述符；空值表示默认安全性</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmSubLayerAdd0(IntPtr engine, ref SubLayer layer, IntPtr security);
 
+    /// <summary>
+    /// 回滚指定 WFP 引擎中尚未提交的事务
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmTransactionAbort0(IntPtr engine);
 
+    /// <summary>
+    /// 开始指定 WFP 引擎的原子事务
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <param name="flags">事务标志</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmTransactionBegin0(IntPtr engine, uint flags);
 
+    /// <summary>
+    /// 提交指定 WFP 引擎中当前事务
+    /// </summary>
+    /// <param name="engine">目标引擎句柄</param>
+    /// <returns>WFP 状态码；零表示成功</returns>
     [DllImport("fwpuclnt.dll")]
     private static extern uint FwpmTransactionCommit0(IntPtr engine);
     #endregion
 
     #region 嵌套类型
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWPM_ACTION0 对应的原生动作描述
+    /// </summary>
     public struct ActionData
     {
         #region Field
+        /// <summary>
+        /// WFP 动作类型编号
+        /// </summary>
         public uint Type;
+        /// <summary>
+        /// 动作类型对应的标识
+        /// </summary>
         public Guid Key;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWP_BYTE_BLOB 对应的原生字节缓冲区描述
+    /// </summary>
     public struct Blob
     {
         #region Field
+        /// <summary>
+        /// 缓冲区字节数
+        /// </summary>
         public uint Size;
+        /// <summary>
+        /// 缓冲区起始地址
+        /// </summary>
         public IntPtr Data;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWPM_FILTER_CONDITION0 对应的原生匹配条件
+    /// </summary>
     public struct Condition
     {
         #region Field
+        /// <summary>
+        /// 条件字段的 WFP 标识
+        /// </summary>
         public Guid Key;
+        /// <summary>
+        /// 条件使用的匹配运算符
+        /// </summary>
         public uint Match;
+        /// <summary>
+        /// 待比较的原生条件值
+        /// </summary>
         public Value Value;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWPM_FILTER0 原生上下文联合体对应的 16 字节数据
+    /// </summary>
     public struct ContextData
     {
         #region Field
+        /// <summary>
+        /// 联合体低 64 位
+        /// </summary>
         public ulong Low;
+        /// <summary>
+        /// 联合体高 64 位
+        /// </summary>
         public ulong High;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    /// <summary>
+    /// 与 FWPM_DISPLAY_DATA0 对应的 Unicode 显示信息
+    /// </summary>
     public struct DisplayData
     {
         #region Field
         [MarshalAs(UnmanagedType.LPWStr)]
+        /// <summary>
+        /// WFP 对象名称
+        /// </summary>
         public string? Name;
 
         [MarshalAs(UnmanagedType.LPWStr)]
+        /// <summary>
+        /// WFP 对象说明
+        /// </summary>
         public string? Description;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWPM_FILTER0 对应的原生过滤器布局；字段顺序须匹配 Windows ABI
+    /// </summary>
     public struct Filter
     {
         #region Field
+        /// <summary>
+        /// 过滤器唯一标识
+        /// </summary>
         public Guid Key;
+        /// <summary>
+        /// 过滤器显示名称和说明
+        /// </summary>
         public DisplayData Display;
+        /// <summary>
+        /// 过滤器标志
+        /// </summary>
         public uint Flags;
+        /// <summary>
+        /// 提供程序对象地址；未指定时为空
+        /// </summary>
         public IntPtr Provider;
+        /// <summary>
+        /// 过滤器附加数据
+        /// </summary>
         public Blob Data;
+        /// <summary>
+        /// 过滤器所属的 WFP 层标识
+        /// </summary>
         public Guid Layer;
+        /// <summary>
+        /// 过滤器所属的子层标识
+        /// </summary>
         public Guid SubLayer;
+        /// <summary>
+        /// 过滤器权重
+        /// </summary>
         public Value Weight;
+        /// <summary>
+        /// 匹配条件数量
+        /// </summary>
         public uint Count;
+        /// <summary>
+        /// 匹配条件数组的原生内存地址
+        /// </summary>
         public IntPtr Conditions;
+        /// <summary>
+        /// 过滤器匹配后的处理动作
+        /// </summary>
         public ActionData Action;
+        /// <summary>
+        /// 过滤器的原生上下文数据
+        /// </summary>
         public ContextData Context;
+        /// <summary>
+        /// WFP 保留字段
+        /// </summary>
         public IntPtr Reserved;
+        /// <summary>
+        /// WFP 分配的过滤器标识
+        /// </summary>
         public ulong Id;
+        /// <summary>
+        /// WFP 计算出的有效权重
+        /// </summary>
         public Value EffectiveWeight;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    /// <summary>
+    /// 与 FWPM_SESSION0 对应的动态引擎会话描述
+    /// </summary>
     public struct Session
     {
         #region Field
+        /// <summary>
+        /// 会话唯一标识
+        /// </summary>
         public Guid Key;
+        /// <summary>
+        /// 会话显示名称和说明
+        /// </summary>
         public DisplayData Display;
+        /// <summary>
+        /// 会话标志；本工具使用动态会话标志
+        /// </summary>
         public uint Flags;
+        /// <summary>
+        /// 会话空闲超时秒数
+        /// </summary>
         public uint Timeout;
+        /// <summary>
+        /// 创建会话的进程标识
+        /// </summary>
         public uint Pid;
+        /// <summary>
+        /// 会话安全主体标识的原生地址
+        /// </summary>
         public IntPtr Sid;
 
         [MarshalAs(UnmanagedType.LPWStr)]
+        /// <summary>
+        /// 会话所属用户名称
+        /// </summary>
         public string? User;
 
         [MarshalAs(UnmanagedType.Bool)]
+        /// <summary>
+        /// 会话是否由内核创建
+        /// </summary>
         public bool Kernel;
         #endregion
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// 与 FWPM_SUBLAYER0 对应的过滤器子层描述
+    /// </summary>
     public struct SubLayer
     {
         #region Field
+        /// <summary>
+        /// 子层唯一标识
+        /// </summary>
         public Guid Key;
+        /// <summary>
+        /// 子层显示名称和说明
+        /// </summary>
         public DisplayData Display;
+        /// <summary>
+        /// 子层标志
+        /// </summary>
         public uint Flags;
+        /// <summary>
+        /// 提供程序对象地址；未指定时为空
+        /// </summary>
         public IntPtr Provider;
+        /// <summary>
+        /// 子层附加数据
+        /// </summary>
         public Blob Data;
+        /// <summary>
+        /// 子层权重
+        /// </summary>
         public ushort Weight;
         #endregion
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 16)]
+    /// <summary>
+    /// 与 FWP_VALUE0 对应的 16 字节显式布局联合体
+    /// </summary>
     public struct Value
     {
         #region Field
         [FieldOffset(0)]
+        /// <summary>
+        /// 联合体中数值的 WFP 类型编号
+        /// </summary>
         public uint Type;
 
         [FieldOffset(8)]
+        /// <summary>
+        /// 联合体中的原生指针值
+        /// </summary>
         public IntPtr Pointer;
 
         [FieldOffset(8)]
+        /// <summary>
+        /// 联合体中的 8 位无符号整数值
+        /// </summary>
         public byte UInt8;
 
         [FieldOffset(8)]
+        /// <summary>
+        /// 联合体中的 16 位无符号整数值
+        /// </summary>
         public ushort UInt16;
         #endregion
     }

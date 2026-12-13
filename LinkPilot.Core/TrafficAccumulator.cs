@@ -3,11 +3,21 @@ namespace LinkPilot.Core;
 /// <summary>
 /// 一次网卡快照，收发计数为系统提供的累计字节，不直接作为今日流量
 /// </summary>
+/// <param name="Id">网卡稳定标识</param>
+/// <param name="Name">网卡显示名称</param>
+/// <param name="Received">系统累计接收字节数</param>
+/// <param name="Sent">系统累计发送字节数</param>
 public sealed record NetworkCounter(string Id, string Name, long Received, long Sent);
 
 /// <summary>
 /// 当前本地日期内已采集的字节、每秒速率，以及无法计量的采样间隔数
 /// </summary>
+/// <param name="Received">当前本地日期内接收的字节数</param>
+/// <param name="Sent">当前本地日期内发送的字节数</param>
+/// <param name="Download">最近有效间隔的下载速率，单位为字节每秒</param>
+/// <param name="Upload">最近有效间隔的上传速率，单位为字节每秒</param>
+/// <param name="HasRate">当前是否有可比较的网卡计数</param>
+/// <param name="Gaps">当前日期内不可计量的采样缺口数</param>
 public sealed record TrafficReading(
     long Received,
     long Sent,
@@ -23,11 +33,34 @@ public sealed record TrafficReading(
 public sealed class TrafficAccumulator
 {
     #region Field
+    /// <summary>
+    /// 当前累计数据所属的本地日期
+    /// </summary>
     private DateOnly? date;
+
+    /// <summary>
+    /// 自当前日期开始计数的不可计量采样缺口数
+    /// </summary>
     private int gaps;
+
+    /// <summary>
+    /// 上次成功采样时的单调时钟刻度
+    /// </summary>
     private TimeSpan lastElapsed;
+
+    /// <summary>
+    /// 按网卡标识保存的上一份计数基线
+    /// </summary>
     private Dictionary<string, NetworkCounter> previous = [];
+
+    /// <summary>
+    /// 当前日期内已确认的接收字节累计值
+    /// </summary>
     private long received;
+
+    /// <summary>
+    /// 当前日期内已确认的发送字节累计值
+    /// </summary>
     private long sent;
     #endregion
 

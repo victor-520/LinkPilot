@@ -3,11 +3,22 @@ namespace LinkPilot.Core;
 /// <summary>
 /// 本次监测当前本地日期内已确认归属到 EXE 路径的事件字节，多实例合计
 /// </summary>
+/// <param name="Path">规范化后的程序完整路径</param>
+/// <param name="Received">本次监测累计接收字节数</param>
+/// <param name="Sent">本次监测累计发送字节数</param>
 public sealed record ProcessTrafficCounter(string Path, long Received, long Sent);
 
 /// <summary>
 /// 管理员采集进程的只读快照；未归属字节和 ETW 丢失数独立披露
 /// </summary>
+/// <param name="Ok">本次快照是否有效</param>
+/// <param name="Message">采集状态或错误说明</param>
+/// <param name="LocalTime">快照生成时的本地日期时间</param>
+/// <param name="ElapsedSeconds">本次监测启动以来的单调时钟秒数</param>
+/// <param name="Counters">按程序路径累计的收发字节</param>
+/// <param name="UnattributedBytes">无法归属到程序路径的字节数</param>
+/// <param name="EventsLost">ETW 报告丢失的事件数</param>
+/// <param name="SessionName">本次 ETW 会话名称</param>
 public sealed record ProcessTrafficSnapshot(
     bool Ok,
     string Message,
@@ -22,6 +33,14 @@ public sealed record ProcessTrafficSnapshot(
 /// <summary>
 /// 一款软件及其组件在本次监测中的当日累计和每秒速率
 /// </summary>
+/// <param name="Id">软件分组标识</param>
+/// <param name="Name">软件显示名称</param>
+/// <param name="Path">软件主程序路径</param>
+/// <param name="Received">接收累计字节数</param>
+/// <param name="Sent">发送累计字节数</param>
+/// <param name="Download">下载速率，单位为字节每秒</param>
+/// <param name="Upload">上传速率，单位为字节每秒</param>
+/// <param name="HasRate">当前速率是否有效</param>
 public sealed record SoftwareTrafficReading(
     string Id,
     string Name,
@@ -34,6 +53,9 @@ public sealed record SoftwareTrafficReading(
 )
 {
     #region Prop
+    /// <summary>
+    /// 本软件分组中本次快照包含的进程路径计数
+    /// </summary>
     public IReadOnlyList<ProcessTrafficCounter> Components { get; init; } = [];
     #endregion
 }
@@ -44,9 +66,24 @@ public sealed record SoftwareTrafficReading(
 public sealed class SoftwareTrafficAggregator
 {
     #region Field
+    /// <summary>
+    /// 当前软件累计所属的本地日期
+    /// </summary>
     private DateOnly? date;
+
+    /// <summary>
+    /// 上一份完整进程快照的单调时钟秒数
+    /// </summary>
     private double elapsed;
+
+    /// <summary>
+    /// 上一份快照中的 ETW 丢失事件数
+    /// </summary>
     private long lost;
+
+    /// <summary>
+    /// 按规范化进程路径保存的上一份累计基线
+    /// </summary>
     private Dictionary<string, ProcessTrafficCounter> previous = new(
         StringComparer.OrdinalIgnoreCase
     );

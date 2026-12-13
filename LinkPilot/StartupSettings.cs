@@ -9,7 +9,14 @@ namespace LinkPilot;
 internal static class StartupSettings
 {
     #region Field
+    /// <summary>
+    /// 当前用户的 Windows 登录启动项注册表子项
+    /// </summary>
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>
+    /// LinkPilot 在启动项子项中使用的值名称
+    /// </summary>
     private const string ValueName = "LinkPilot";
 
     #endregion
@@ -24,6 +31,11 @@ internal static class StartupSettings
         return Matches(key);
     }
 
+    /// <summary>
+    /// 检查注册表值是否与当前程序的启动命令完全匹配
+    /// </summary>
+    /// <param name="key">已打开的启动项注册表项</param>
+    /// <returns>值存在且指向当前程序时返回 <see langword="true"/></returns>
     internal static bool Matches(RegistryKey? key)
     {
         return string.Equals(
@@ -45,6 +57,11 @@ internal static class StartupSettings
         Write(key, enabled);
     }
 
+    /// <summary>
+    /// 写入或删除启动项并立即回读核验
+    /// </summary>
+    /// <param name="key">具有写入权限的启动项注册表项</param>
+    /// <param name="enabled">是否保存当前程序启动命令</param>
     internal static void Write(RegistryKey? key, bool enabled)
     {
         if (enabled)

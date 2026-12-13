@@ -8,6 +8,9 @@ namespace LinkPilot.Checks;
 internal static class SoftwareChecks
 {
     #region 软件目录与规则检查
+    /// <summary>
+    /// 验证软件目录归属、升级路径和整组规则行为
+    /// </summary>
     internal static void Run()
     {
         var main = new DiscoveredApp(@"C:\Apps\Clash\clash-verge.exe", "Clash Verge", true, "test");
@@ -179,6 +182,11 @@ internal static class SoftwareChecks
         );
     }
 
+    /// <summary>
+    /// 条件不成立时中止检查并报告失败原因
+    /// </summary>
+    /// <param name="condition">需要成立的检查条件</param>
+    /// <param name="message">条件不成立时的失败说明</param>
     private static void Require(bool condition, string message)
     {
         if (!condition)

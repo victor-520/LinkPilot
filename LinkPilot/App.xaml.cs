@@ -3,19 +3,30 @@ using LinkPilot.Core;
 
 namespace LinkPilot;
 
+/// <summary>
+/// 管理应用启动、单实例激活和退出时的资源清理
+/// </summary>
 public partial class App : Application
 {
     #region Field
+    /// <summary>
+    /// 当前用户会话中的单实例协调器
+    /// </summary>
     private SingleInstance? instance;
     #endregion
 
     #region Override Application
+    /// <inheritdoc />
     protected override void OnExit(ExitEventArgs e)
     {
         instance?.Dispose();
         base.OnExit(e);
     }
 
+    /// <summary>
+    /// 初始化单实例保护、主窗口和启动恢复流程
+    /// </summary>
+    /// <param name="e">启动事件参数和命令行参数</param>
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -271,6 +282,9 @@ public partial class App : Application
     /// <summary>
     /// 在已有离屏冒烟模式中校验实际 WPF 导航控件，避免仅检查视图模型状态
     /// </summary>
+    /// <typeparam name="T">要查找的可视树元素类型</typeparam>
+    /// <param name="parent">开始遍历的界面元素</param>
+    /// <returns>可视树中匹配类型的后代元素</returns>
     private static IEnumerable<T> Descendants<T>(DependencyObject parent)
         where T : DependencyObject
     {
@@ -287,6 +301,7 @@ public partial class App : Application
     /// <summary>
     /// 仅在显式流量冒烟模式下生成本机回环收发，验证实际窗口中的非零流量
     /// </summary>
+    /// <returns>表示本机回环收发完成的任务</returns>
     private static async Task GenerateSmokeTrafficAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -312,6 +327,8 @@ public partial class App : Application
     /// <summary>
     /// 使用真实窗口内容渲染截图，不依赖远程桌面捕获能力
     /// </summary>
+    /// <param name="window">待渲染截图的主窗口</param>
+    /// <param name="path">PNG 截图输出路径</param>
     private static void SaveSmokeScreenshot(MainWindow window, string path)
     {
         window.UpdateLayout();

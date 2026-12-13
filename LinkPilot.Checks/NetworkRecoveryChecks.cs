@@ -8,6 +8,9 @@ namespace LinkPilot.Checks;
 internal static class NetworkRecoveryChecks
 {
     #region 网络恢复检查
+    /// <summary>
+    /// 验证系统网络例外在策略和 WFP 条件构造中的范围限制
+    /// </summary>
     internal static void Run()
     {
         const string target = @"C:\Apps\GameViewer\bin\GameViewer.exe";
@@ -156,6 +159,10 @@ internal static class NetworkRecoveryChecks
         );
     }
 
+    /// <summary>
+    /// 确认指定操作因输入越界而拒绝执行
+    /// </summary>
+    /// <param name="action">预期抛出 <see cref="InvalidOperationException"/> 的操作</param>
     private static void Reject(Action action)
     {
         try
@@ -169,6 +176,11 @@ internal static class NetworkRecoveryChecks
         throw new InvalidOperationException("系统网络例外未拒绝越界条件");
     }
 
+    /// <summary>
+    /// 条件不成立时中止检查并报告失败原因
+    /// </summary>
+    /// <param name="condition">需要成立的检查条件</param>
+    /// <param name="message">条件不成立时的失败说明</param>
     private static void Require(bool condition, string message)
     {
         if (!condition)

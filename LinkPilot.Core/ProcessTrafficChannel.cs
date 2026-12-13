@@ -12,11 +12,34 @@ namespace LinkPilot.Core;
 public sealed class ProcessTrafficChannel : IDisposable
 {
     #region Field
+    /// <summary>
+    /// 串行化会话建立和快照读取请求
+    /// </summary>
     private readonly SemaphoreSlim gate = new(1);
+
+    /// <summary>
+    /// 取消在途读取并阻止后续请求
+    /// </summary>
     private readonly CancellationTokenSource stopping = new();
+
+    /// <summary>
+    /// 当前提升权限启动的流量采集辅助进程
+    /// </summary>
     private Process? helper;
+
+    /// <summary>
+    /// 等待管理员辅助进程连接的受限管道
+    /// </summary>
     private NamedPipeServerStream? pipe;
+
+    /// <summary>
+    /// 接收辅助进程快照响应的文本流
+    /// </summary>
     private StreamReader? reader;
+
+    /// <summary>
+    /// 向辅助进程发送快照请求的文本流
+    /// </summary>
     private StreamWriter? writer;
     #endregion
 
@@ -185,9 +208,21 @@ public sealed class ProcessTrafficChannel : IDisposable
         }
     }
 
+    /// <summary>
+    /// 查询当前命名管道连接客户端的进程标识
+    /// </summary>
+    /// <param name="pipe">已连接管道的原生句柄</param>
+    /// <param name="pid">接收客户端进程标识</param>
+    /// <returns>查询成功时返回 <see langword="true"/></returns>
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint pid);
 
+    /// <summary>
+    /// 查询当前命名管道连接服务端的进程标识
+    /// </summary>
+    /// <param name="pipe">已连接管道的原生句柄</param>
+    /// <param name="pid">接收服务端进程标识</param>
+    /// <returns>查询成功时返回 <see langword="true"/></returns>
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint pid);
     #endregion
