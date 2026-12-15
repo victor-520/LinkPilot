@@ -15,12 +15,109 @@
     Icon="/LinkPilot;component/Assets/AppIcon.ico"
     SizeChanged="WindowSizeChanged"
     WindowStartupLocation="CenterScreen">
+    <WindowChrome.WindowChrome>
+        <WindowChrome
+            CaptionHeight="30"
+            CornerRadius="0"
+            GlassFrameThickness="0"
+            ResizeBorderThickness="5"
+            UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="CaptionButtonStyle" TargetType="Button">
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="0" />
+            <Setter Property="Width" Value="46" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#EAF2FD" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#253E57" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#1154A0" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=Background}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Placement" Value="Bottom" />
+        </Style>
+    </Window.Resources>
     <Grid Background="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}">
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                        <Setter Property="Margin" Value="{x:Static SystemParameters.WindowResizeBorderThickness}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="35" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="232" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+        <StackPanel
+            Grid.Column="1"
+            HorizontalAlignment="Right"
+            Orientation="Horizontal">
+            <Button
+                local:CaptionButton.Action="Minimize"
+                Content="&#xE921;"
+                Style="{StaticResource CaptionButtonStyle}"
+                ToolTip="最小化" />
+            <Button local:CaptionButton.Action="ToggleMaximize">
+                <Button.Style>
+                    <Style BasedOn="{StaticResource CaptionButtonStyle}" TargetType="Button">
+                        <Setter Property="Content" Value="&#xE922;" />
+                        <Setter Property="ToolTip" Value="最大化" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                                <Setter Property="Content" Value="&#xE923;" />
+                                <Setter Property="ToolTip" Value="还原" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button
+                local:CaptionButton.Action="Close"
+                Content="&#xE8BB;"
+                ToolTip="关闭">
+                <Button.Style>
+                    <Style BasedOn="{StaticResource CaptionButtonStyle}" TargetType="Button">
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#C42B1C" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#A21E16" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
         <Border
+            Grid.RowSpan="2"
             Background="#0E2031"
             BorderBrush="#25384D"
             BorderThickness="0,0,1,0">
@@ -190,6 +287,7 @@
         </Border>
         <Grid
             x:Name="MainContent"
+            Grid.Row="1"
             Grid.Column="1"
             Margin="24,24,24,16">
             <Grid.RowDefinitions>
