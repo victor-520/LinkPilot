@@ -254,23 +254,23 @@ public sealed class ControlChannel : IDisposable
     }
 
     /// <summary>
-    /// 复用已经授权的控制会话读取受保护软件组件；管理员端只扩展本机登记目录
-    /// </summary>
-    /// <param name="saved">已知精确 EXE 路径</param>
-    /// <param name="expanded">待重新核对归属的软件身份</param>
-    /// <returns>只读组件快照；不改变过滤器</returns>
-    /// <summary>
-    /// 请求管理员辅助进程重新扫描已保存路径及登记软件组件
+    /// 请求管理员辅助进程重新扫描已保存路径及登记软件组件，不改变过滤器
     /// </summary>
     /// <param name="saved">已保存的精确程序路径</param>
     /// <param name="expanded">需要扫描专属组件目录的软件登记</param>
+    /// <param name="start">连接尚未建立时是否启动管理员辅助进程</param>
     /// <returns>管理员进程返回的软件扫描结果</returns>
-    public async Task<ScanResult> ScanAsync(List<string> saved, List<SoftwareInstallation> expanded)
+    public async Task<ScanResult> ScanAsync(
+        List<string> saved,
+        List<SoftwareInstallation> expanded,
+        bool start = false
+    )
     {
         var reply = await ExchangeAsync(
             "scan " + JsonSerializer.Serialize(new ScanRequest(saved, expanded)),
-            false,
-            TimeSpan.FromSeconds(60)
+            start,
+            "软件组件扫描",
+            TimeSpan.FromMinutes(5)
         );
         if (!reply.Ok || reply.Scan == null)
             throw new IOException(reply.Message);
@@ -287,6 +287,7 @@ public sealed class ControlChannel : IDisposable
         await ExchangeAsync(
             policy == null ? "status" : JsonSerializer.Serialize(policy),
             start,
+            policy == null ? "会话状态核对" : "规则应用",
             TimeSpan.FromSeconds(15)
         );
 
@@ -313,11 +314,19 @@ public sealed class ControlChannel : IDisposable
     /// </summary>
     /// <param name="request">序列化后的控制请求</param>
     /// <param name="start">是否允许启动管理员辅助进程</param>
+    /// <param name="operation">用于标识响应超时阶段的操作名称</param>
     /// <param name="responseTimeout">等待辅助进程响应的时限</param>
     /// <returns>反序列化后的控制响应</returns>
-    private async Task<Reply> ExchangeAsync(string request, bool start, TimeSpan responseTimeout)
+    private async Task<Reply> ExchangeAsync(
+        string request,
+        bool start,
+        string operation,
+        TimeSpan responseTimeout
+    )
     {
         await gate.WaitAsync();
+        var stage = "连接管理员控制进程";
+        var timeout = TimeSpan.FromSeconds(45);
         try
         {
             if (!Connected)
@@ -327,28 +336,30 @@ public sealed class ControlChannel : IDisposable
                     return new(true, "控制进程未运行；本工具动态过滤器已释放。", 0);
                 var name = "LinkPilot-" + Guid.NewGuid().ToString("N");
                 pipe = CreateServer(name);
-                helper = Process.Start(
-                    new ProcessStartInfo(Environment.ProcessPath!)
-                    {
-                        UseShellExecute = true,
-                        Verb = "runas",
-                        Arguments = $"--broker {name} {Environment.ProcessId}",
-                        WorkingDirectory = AppContext.BaseDirectory,
-                    }
-                );
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-                await pipe.WaitForConnectionAsync(timeout.Token);
+                helper =
+                    Process.Start(
+                        new ProcessStartInfo(Environment.ProcessPath!)
+                        {
+                            UseShellExecute = true,
+                            Verb = "runas",
+                            Arguments = $"--broker {name} {Environment.ProcessId}",
+                            WorkingDirectory = AppContext.BaseDirectory,
+                        }
+                    ) ?? throw new IOException("无法启动管理员控制进程。");
+                using var connect = new CancellationTokenSource(timeout);
+                await pipe.WaitForConnectionAsync(connect.Token);
                 if (
                     !GetNamedPipeClientProcessId(
                         pipe.SafePipeHandle.DangerousGetHandle(),
                         out var pid
                     )
-                    || pid != helper!.Id
+                    || pid != helper.Id
                 )
                     throw new UnauthorizedAccessException("控制进程身份不匹配。");
                 reader = new StreamReader(pipe, leaveOpen: true);
                 writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-                using var startupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                stage = "等待 WFP 控制会话就绪";
+                using var startupTimeout = new CancellationTokenSource(timeout);
                 var greeting =
                     await reader.ReadLineAsync(startupTimeout.Token)
                     ?? throw new IOException("控制进程启动时断开。");
@@ -359,16 +370,20 @@ public sealed class ControlChannel : IDisposable
                     throw new InvalidOperationException(startup.Message);
             }
             await writer!.WriteLineAsync(request);
-            using var wait = new CancellationTokenSource(responseTimeout);
+            stage = $"等待{operation}结果";
+            timeout = responseTimeout;
+            using var wait = new CancellationTokenSource(timeout);
             var line =
                 await reader!.ReadLineAsync(wait.Token)
                 ?? throw new IOException("控制进程已断开，动态规则已释放。");
             return JsonSerializer.Deserialize<Reply>(line)
                 ?? throw new IOException("控制进程返回空响应。");
         }
-        catch
+        catch (Exception error)
         {
             Dispose();
+            if (error is OperationCanceledException)
+                throw new TimeoutException($"{stage}超时（{timeout.TotalSeconds:0} 秒）。", error);
             throw;
         }
         finally

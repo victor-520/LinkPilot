@@ -625,7 +625,13 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
     /// <summary>
     /// 后台发现软件与组件；附加安装信息用于首次整组操作，读取期间不改变实际网络规则
     /// </summary>
-    private async Task<ScanResult> ScanAsync(IEnumerable<SoftwareInstallation>? additional = null)
+    /// <param name="additional">需要扫描专属组件目录的附加软件登记</param>
+    /// <param name="startControl">是否允许为管理员扫描建立控制会话</param>
+    /// <returns>软件及其组件的发现结果</returns>
+    private async Task<ScanResult> ScanAsync(
+        IEnumerable<SoftwareInstallation>? additional = null,
+        bool startControl = false
+    )
     {
         Policy[] policies = AppliedPolicy is { } current
             ? [configuration.Desired, current]
@@ -647,16 +653,16 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
                 )
             )
             .ToList();
-        var privileged = control.Connected;
+        var privileged = startControl || control.Connected;
         var scanning = privileged
-            ? control.ScanAsync(saved, definitions)
+            ? control.ScanAsync(saved, definitions, start: startControl)
             : Task.Run(() => Scanner.Scan(saved, definitions));
         // 控制进程在 25 秒无请求后释放动态会话；目录扫描期间继续只读心跳，避免扫描拖慢时意外释放规则。
-        while (!scanning.IsCompleted)
+        while (!privileged && !scanning.IsCompleted)
         {
             if (await Task.WhenAny(scanning, Task.Delay(TimeSpan.FromSeconds(5))) == scanning)
                 break;
-            if (!privileged && control.Connected)
+            if (control.Connected)
             {
                 var heartbeat = await control.SendAsync(null, false);
                 if (!heartbeat.Ok)
@@ -746,10 +752,10 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             }
             if (next.SoftwareRules.Count != 0)
             {
-                var session = await control.SendAsync(null, true);
-                if (!session.Ok)
-                    throw new IOException(session.Message);
-                var result = await ScanAsync(next.SoftwareRules.Select(x => x.Installation()));
+                var result = await ScanAsync(
+                    next.SoftwareRules.Select(x => x.Installation()),
+                    startControl: true
+                );
                 if (result.Incomplete.Count != 0)
                     throw new IOException(
                         "软件组件发现不完整，未修改网络规则。请检查软件目录权限后重试。"

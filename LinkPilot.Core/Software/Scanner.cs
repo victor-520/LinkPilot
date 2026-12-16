@@ -68,6 +68,15 @@ public static class Scanner
                     return;
                 if (!File.Exists(path) || Linked(path))
                     return;
+                if (apps.TryGetValue(path, out var previous))
+                {
+                    apps[path] = previous with
+                    {
+                        Running = previous.Running || running,
+                        Source = previous.Source + " / " + source,
+                    };
+                    return;
+                }
                 string? name = null;
                 try
                 {
@@ -77,7 +86,7 @@ public static class Scanner
                 {
                     skipped++;
                 }
-                var item = new DiscoveredApp(
+                apps[path] = new DiscoveredApp(
                     path,
                     string.IsNullOrWhiteSpace(name)
                         ? System.IO.Path.GetFileNameWithoutExtension(path)
@@ -85,13 +94,6 @@ public static class Scanner
                     running,
                     source
                 );
-                if (apps.TryGetValue(path, out var old))
-                    item = item with
-                    {
-                        Running = old.Running || running,
-                        Source = old.Source + " / " + source,
-                    };
-                apps[path] = item;
             }
             catch
             {
