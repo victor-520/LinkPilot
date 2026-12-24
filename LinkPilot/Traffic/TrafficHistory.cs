@@ -5,7 +5,7 @@ using LinkPilot.Core;
 namespace LinkPilot;
 
 /// <summary>
-/// 按本地日期和采样小时保存软件流量增量，组件路径仅用于本次会话内差分
+/// 按事件时间保存软件流量，服务导入进度与累计值同文件提交
 /// </summary>
 internal sealed class TrafficHistory
 {
@@ -80,6 +80,8 @@ internal sealed class TrafficHistory
                 var day = JsonSerializer.Deserialize<Day>(File.ReadAllBytes(file));
                 if (
                     day?.Entries == null
+                    || day.Imported == null
+                    || day.Imported.Values.Any(v => v == null || v.Received < 0 || v.Sent < 0)
                     || day.Entries.Any(x =>
                         x == null
                         || string.IsNullOrEmpty(x.Id)
@@ -121,6 +123,132 @@ internal sealed class TrafficHistory
     /// 清除会话内的组件差分基线，不更改已保存的历史累计
     /// </summary>
     internal void Reset() => previous.Clear();
+
+    /// <summary>按小时和完整路径区分同名组件的导入进度。</summary>
+    /// <param name="item">服务归档条目。</param>
+    /// <returns>当日唯一的导入键。</returns>
+    private static string ImportKey(TrafficHour item) =>
+        item.Hour.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + "|"
+        + item.Counter.Path.ToUpperInvariant();
+
+    /// <summary>从后台累计中扣除已导入部分，旧采集通道直接提供增量。</summary>
+    /// <param name="snapshot">包含事件小时的采集快照。</param>
+    /// <param name="known">当前用户已确认的软件安装目录。</param>
+    internal void Import(ProcessTrafficSnapshot snapshot, IReadOnlyList<SoftwareGroup> known)
+    {
+        var hours = (snapshot.Hours ?? [])
+            .Where(item =>
+                !snapshot.Archived
+                || !Days.TryGetValue(item.Date, out var prior)
+                || !prior.Imported.TryGetValue(ImportKey(item), out var cursor)
+                || item.Counter.Received > cursor.Received
+                || item.Counter.Sent > cursor.Sent
+            )
+            .ToArray();
+        var paths = hours.Select(x => x.Counter.Path).Distinct(StringComparer.OrdinalIgnoreCase);
+        var apps = paths.Select(path => new DiscoveredApp(
+            path,
+            Path.GetFileNameWithoutExtension(path),
+            false,
+            "流量归档"
+        ));
+        var owners = SoftwareCatalog
+            .Group(apps, known.Select(x => x.Installation))
+            .SelectMany(g => g.Components.Select(c => (c.Path, Group: g)))
+            .ToDictionary(x => x.Path, x => x.Group, StringComparer.OrdinalIgnoreCase);
+        var today = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
+        if (snapshot.EventsLost > 0)
+        {
+            if (!Days.TryGetValue(today, out var current))
+                Days[today] = current = new();
+            if (!current.Incomplete)
+            {
+                current.Incomplete = true;
+                dirty.Add(today);
+            }
+        }
+        foreach (var batch in hours.GroupBy(x => x.Date))
+        {
+            if (!Days.TryGetValue(batch.Key, out var day))
+                Days[batch.Key] = day = new();
+            var index = day.Entries.ToDictionary(e => (e.Id, e.Hour, e.Component));
+            foreach (var item in batch)
+            {
+                var part = item.Counter;
+                var key = ImportKey(item);
+                ProcessTrafficCounter? old = null;
+                if (snapshot.Archived)
+                    day.Imported.TryGetValue(key, out old);
+                var down = Math.Max(0, part.Received - (old?.Received ?? 0));
+                var up = Math.Max(0, part.Sent - (old?.Sent ?? 0));
+                if (down == 0 && up == 0)
+                    continue;
+                var group = owners[part.Path];
+                var component = Path.GetFileName(part.Path);
+                var id = (group.Id, item.Hour, component);
+                if (!index.TryGetValue(id, out var entry))
+                {
+                    index[id] = entry = new(group.Id, group.Name, component, item.Hour);
+                    day.Entries.Add(entry);
+                }
+                entry.Down += down;
+                entry.Up += up;
+                if (snapshot.Archived)
+                    day.Imported[key] = part;
+                dirty.Add(batch.Key);
+            }
+        }
+    }
+
+    /// <summary>当天累计由归档统一提供，实时速率仍取自相邻快照。</summary>
+    /// <param name="date">显示日期。</param>
+    /// <param name="live">当前监测中的软件。</param>
+    /// <returns>包含已退出软件的当天读数。</returns>
+    internal IReadOnlyList<SoftwareTrafficReading> Totals(
+        DateOnly date,
+        IReadOnlyList<SoftwareTrafficReading> live
+    )
+    {
+        var rows = live.ToDictionary(
+            x => x.Id,
+            x => x with { Received = 0, Sent = 0 },
+            StringComparer.OrdinalIgnoreCase
+        );
+        if (Days.TryGetValue(date, out var day))
+            foreach (var group in day.Entries.GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!rows.TryGetValue(group.Key, out var row))
+                    row = new(
+                        group.Key,
+                        group.First().Name,
+                        group.Key.StartsWith("exe:", StringComparison.OrdinalIgnoreCase)
+                            ? group.Key[4..]
+                            : "",
+                        0,
+                        0,
+                        0,
+                        0,
+                        false
+                    );
+                rows[group.Key] = row with
+                {
+                    Received = group.Sum(x => x.Down),
+                    Sent = group.Sum(x => x.Up),
+                };
+            }
+        return rows.Values.ToArray();
+    }
+
+    /// <summary>等待写入确认，失败时保留待写状态，禁止将失败当作已归档。</summary>
+    internal void Commit()
+    {
+        Save(true);
+        if (dirty.Count != 0)
+            throw new IOException(
+                Warning.Length == 0 ? "当日历史文件无法读取，已保留原文件。" : Warning
+            );
+    }
 
     /// <summary>
     /// 根据完整采样快照累计到本地日期和小时，并标记历史待保存
@@ -173,8 +301,10 @@ internal sealed class TrafficHistory
         Finish();
         if (dirty.Count == 0)
             return;
-        pending = dirty.ToArray();
-        dirty.Clear();
+        pending = dirty.Where(d => !unreadable.Contains(d)).ToArray();
+        dirty.ExceptWith(pending);
+        if (pending.Length == 0)
+            return;
         var files = pending
             .Select(d => (File: FileName(d), Data: JsonSerializer.SerializeToUtf8Bytes(Days[d])))
             .ToArray();
@@ -185,7 +315,11 @@ internal sealed class TrafficHistory
                 Directory.CreateDirectory(directory);
                 foreach (var (file, data) in files)
                 {
-                    File.WriteAllBytes(file + ".new", data);
+                    using (var stream = File.Create(file + ".new"))
+                    {
+                        stream.Write(data);
+                        stream.Flush(true);
+                    }
                     File.Move(file + ".new", file, true);
                 }
                 return (string?)null;
@@ -227,6 +361,9 @@ internal sealed class TrafficHistory
         /// 当日按软件、组件名称和小时累计的流量条目
         /// </summary>
         public List<Entry> Entries { get; set; } = [];
+
+        /// <summary>服务按小时和路径累计的上次导入位置，旧文件默认为空。</summary>
+        public Dictionary<string, ProcessTrafficCounter> Imported { get; set; } = [];
         #endregion
     }
 
@@ -240,9 +377,6 @@ internal sealed class TrafficHistory
     internal sealed record Entry(string Id, string Name, string Component, int Hour)
     {
         #region Prop
-        /// <summary>
-        /// 接收累计字节数
-        /// </summary>
         /// <summary>
         /// 接收字节累计值
         /// </summary>

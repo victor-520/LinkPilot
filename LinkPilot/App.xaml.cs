@@ -166,7 +166,7 @@ public partial class App : Application
                 vm.Page = "流量统计";
                 if (e.Args[0] == "--smoke-traffic")
                 {
-                    await vm.TrafficStatistics.SoftwareTraffic.StartAsync();
+                    await vm.TrafficStatistics.SoftwareTraffic.StartAsync(smoke: true);
                     if (!vm.TrafficStatistics.SoftwareTraffic.IsRunning)
                         throw new InvalidOperationException(
                             vm.TrafficStatistics.SoftwareTraffic.State
@@ -240,9 +240,9 @@ public partial class App : Application
                 if (e.Args[0] == "--smoke-traffic")
                 {
                     var total = vm.Overview.Analytics.Rows.Sum(x => x.Bytes);
-                    vm.TrafficStatistics.SoftwareTraffic.Stop.Execute(null);
+                    await vm.TrafficStatistics.SoftwareTraffic.StopAsync();
                     if (
-                        total != vm.Overview.Analytics.Rows.Sum(x => x.Bytes)
+                        total > vm.Overview.Analytics.Rows.Sum(x => x.Bytes)
                         || vm.Overview.Analytics.Rows.Any(x => x.Speed != "—" || x.Spark != null)
                     )
                         throw new InvalidOperationException(

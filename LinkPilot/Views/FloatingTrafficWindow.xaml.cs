@@ -9,7 +9,7 @@ using Forms = System.Windows.Forms;
 namespace LinkPilot;
 
 /// <summary>
-/// 后台流量小窗；复用主窗口采样，显示时不激活，位置仅在本次运行保留
+/// 后台流量小窗；复用整机速率与今日软件归档，显示时不激活，位置仅在本次运行保留
 /// </summary>
 public partial class FloatingTrafficWindow : Window
 {
@@ -32,17 +32,17 @@ public partial class FloatingTrafficWindow : Window
 
     #region Ctor
     /// <summary>
-    /// 创建显示整机实时速率的浮动窗口
+    /// 显示整机实时速率和今日软件累计消耗
     /// </summary>
-    /// <param name="traffic">整机网卡流量视图模型</param>
+    /// <param name="statistics">主窗口共享的流量统计视图模型</param>
     /// <param name="restore">恢复主窗口的操作</param>
     /// <param name="exit">退出应用的操作</param>
-    public FloatingTrafficWindow(TrafficViewModel traffic, Action restore, Action exit)
+    public FloatingTrafficWindow(TrafficStatisticsViewModel statistics, Action restore, Action exit)
     {
         this.restore = restore;
         this.exit = exit;
         InitializeComponent();
-        DataContext = traffic;
+        DataContext = statistics;
         var area = SystemParameters.WorkArea;
         Left = Math.Max(area.Left, area.Right - Width - 16);
         Top = Math.Max(area.Top, area.Bottom - Height - 16);

@@ -28,7 +28,7 @@
                 <TextBlock
                     Foreground="{StaticResource MutedBrush}"
                     LineHeight="26"
-                    Text="勾选后立即保存并尝试开始监测，以后每次打开 LinkPilot 时自动尝试开启。若 Windows 提示，请完成管理员授权。关闭此设置从下次启动生效。"
+                    Text="未安装后台服务时，勾选后随界面启动监测，可能需要管理员授权。已安装服务时，界面自动连接服务，退出后继续采集。要暂停采集，请在软件流量页点击“停止监测”。"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Margin="0,24,0,8"

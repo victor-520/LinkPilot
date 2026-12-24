@@ -55,11 +55,6 @@ public sealed class AnalyticsModel : Observable, IDisposable
     private DateOnly today = DateOnly.FromDateTime(DateTime.Now);
 
     /// <summary>
-    /// 下次持久化流量历史的 UTC 时刻
-    /// </summary>
-    private DateTime nextWrite;
-
-    /// <summary>
     /// 当前搜索框中的软件名称或组件路径筛选词
     /// </summary>
     private string search = "";
@@ -204,6 +199,7 @@ public sealed class AnalyticsModel : Observable, IDisposable
         this.softwareRows = softwareRows;
         history = new(root);
         monitor = software;
+        monitor.AttachHistory(history);
         machine = traffic;
         Inspect = new(p =>
         {
@@ -255,6 +251,7 @@ public sealed class AnalyticsModel : Observable, IDisposable
         if (today != now)
         {
             today = now;
+            monitor.RestoreDay(now);
             trends.Clear();
             Refresh();
         }
@@ -300,7 +297,8 @@ public sealed class AnalyticsModel : Observable, IDisposable
         if (date != today)
             trends.Clear();
         today = date;
-        history.Add(snapshot, apps);
+        if (snapshot.Hours == null)
+            history.Add(snapshot, apps);
         var activeIds = apps.Where(x => x.Received + x.Sent > 0)
             .Select(x => x.Id)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -315,11 +313,6 @@ public sealed class AnalyticsModel : Observable, IDisposable
         Active = apps.Any(x => x.HasRate)
             ? apps.Count(x => x.Download + x.Upload > 0).ToString()
             : "—";
-        if (DateTime.UtcNow >= nextWrite)
-        {
-            history.Save();
-            nextWrite = DateTime.UtcNow.AddSeconds(30);
-        }
         Refresh();
     }
     #endregion

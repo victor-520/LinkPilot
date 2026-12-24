@@ -14,7 +14,7 @@ namespace LinkPilot;
 public sealed record NetworkChoice(string Id, string Name);
 
 /// <summary>
-/// 独立于网络控制会话的整机统计，后台读取、UI 线程发布，切换范围重建今日采集累计
+/// 独立于网络控制会话的整机统计，后台读取、UI 线程发布，切换范围恢复各自的今日累计
 /// </summary>
 public sealed class TrafficViewModel : Observable, IDisposable
 {
@@ -30,9 +30,18 @@ public sealed class TrafficViewModel : Observable, IDisposable
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     /// <summary>
-    /// 将网卡累计计数转换为本次运行中的每日流量和速率
+    /// 按网卡范围恢复当日累计并计算本次实时速率
     /// </summary>
-    private TrafficAccumulator accumulator = new();
+    private readonly MachineTrafficHistory history;
+
+    /// <summary>下次按分钟归档的单调时刻。</summary>
+    private TimeSpan nextSave = TimeSpan.FromMinutes(1);
+
+    /// <summary>切换范围后丢弃尚未发布的旧样本。</summary>
+    private int generation;
+
+    /// <summary>读取异常时保护原存档，并显示原因。</summary>
+    private readonly string? loadError;
 
     /// <summary>
     /// 当前所选网卡范围的最新采样结果
@@ -90,7 +99,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// 当日累计统计日期、范围和采样缺口数量
     /// </summary>
     public string Coverage =>
-        $"{DateTime.Now:yyyy-MM-dd} · 本次运行 / 当前范围 · {reading.Gaps} 个采样缺口";
+        $"{DateTime.Now:yyyy-MM-dd} · 今日累计 / 当前范围 · {reading.Gaps} 个采样缺口";
 
     /// <summary>
     /// 当前下载速率；无可用速率时显示占位符
@@ -109,7 +118,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     public string Received => FormatBytes(reading.Received);
 
     /// <summary>
-    /// 获取或设置当前统计范围；切换后当日累计从新基线重新开始
+    /// 获取或设置当前统计范围；切换后恢复该范围的今日累计
     /// </summary>
     public NetworkChoice Selected
     {
@@ -119,10 +128,11 @@ public sealed class TrafficViewModel : Observable, IDisposable
             if (value == null || selected == value)
                 return;
             selected = value;
-            accumulator = new();
-            reading = new(0, 0, 0, 0, false, 0);
+            generation++;
+            history.Select(value, DateOnly.FromDateTime(DateTime.Now));
+            reading = history.Restored;
             available = false;
-            state = "范围已切换，等待新基线；累计已清零";
+            state = "范围已切换，已恢复今日累计，等待新基线";
             adapters = "等待当前范围采样";
             updated = "—";
             Notify();
@@ -166,8 +176,28 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// 初始化整机流量采样并启动一秒定时刷新
     /// </summary>
     public TrafficViewModel()
+        : this(null) { }
+
+    /// <summary>在首次采样前恢复当天整机累计。</summary>
+    /// <param name="isolatedRoot">检查模式使用独立目录，正常运行使用配置目录。</param>
+    internal TrafficViewModel(string? isolatedRoot)
     {
-        selected = Interfaces[0];
+        var root = isolatedRoot ?? new ConfigStore().DirectoryPath;
+        try
+        {
+            history = new(root);
+        }
+        catch (Exception error)
+        {
+            loadError = "整机历史读取失败，已保留原文件：" + error.Message;
+            history = new(root, recovery: true);
+        }
+        selected = history.Selected;
+        if (selected.Id.Length != 0)
+            Interfaces.Add(selected);
+        else
+            selected = Interfaces[0];
+        reading = history.Restored;
         timer.Tick += OnTick;
         timer.Start();
         _ = SampleAsync();
@@ -185,6 +215,25 @@ public sealed class TrafficViewModel : Observable, IDisposable
 
     #endregion
     #region 流量采样
+    /// <summary>退出前读取最后一份网卡计数并等待写入完成，失败交由退出入口提示。</summary>
+    internal void CommitForExit()
+    {
+        generation++;
+
+        try
+        {
+            var sample = NetworkTrafficSampler.Capture(clock);
+            var counters = sample
+                .Counters.Where(x => Selected.Id.Length == 0 || x.Id == Selected.Id)
+                .ToArray();
+            reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
+        }
+        finally
+        {
+            history.Save();
+        }
+    }
+
     /// <summary>
     /// 按二进制字节单位显示，速率由调用方补充每秒单位
     /// </summary>
@@ -241,11 +290,11 @@ public sealed class TrafficViewModel : Observable, IDisposable
             return;
         sampling = true;
         var scope = Selected.Id;
-        var currentAccumulator = accumulator;
+        var currentGeneration = generation;
         try
         {
             var sample = await Task.Run(() => NetworkTrafficSampler.Capture(clock));
-            if (disposed || !ReferenceEquals(currentAccumulator, accumulator))
+            if (disposed || currentGeneration != generation)
                 return;
             foreach (var counter in sample.Counters)
             {
@@ -253,7 +302,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
                     Interfaces.Add(new(counter.Id, counter.Name));
             }
             var counters = sample.Counters.Where(x => scope.Length == 0 || x.Id == scope).ToArray();
-            reading = accumulator.Update(counters, sample.LocalTime, sample.Elapsed);
+            reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
             available = counters.Length > 0;
             state =
                 !available ? "无可读取的已连接网卡"
@@ -270,15 +319,33 @@ public sealed class TrafficViewModel : Observable, IDisposable
         }
         catch (Exception e)
         {
-            if (disposed || !ReferenceEquals(currentAccumulator, accumulator))
+            if (disposed || currentGeneration != generation)
                 return;
-            reading = accumulator.Update([], DateTimeOffset.Now, clock.Elapsed);
+            reading = history.Update([], DateTimeOffset.Now, clock.Elapsed);
             available = false;
             state = "采集失败，将自动重试：" + e.Message;
             Publish();
         }
         finally
         {
+            if (!disposed && currentGeneration == generation)
+            {
+                if (loadError != null)
+                    state = loadError;
+                if (clock.Elapsed >= nextSave)
+                {
+                    try
+                    {
+                        history.Save();
+                    }
+                    catch (Exception error)
+                    {
+                        state = "整机归档失败，将重试：" + error.Message;
+                    }
+                    nextSave = clock.Elapsed + TimeSpan.FromMinutes(1);
+                }
+                Notify(nameof(State));
+            }
             sampling = false;
         }
     }

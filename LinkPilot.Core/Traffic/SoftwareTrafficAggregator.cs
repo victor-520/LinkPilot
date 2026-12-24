@@ -28,7 +28,22 @@ public sealed record ProcessTrafficSnapshot(
     long UnattributedBytes,
     long EventsLost,
     string SessionName = ""
-);
+)
+{
+    #region Prop
+    /// <summary>按事件本地小时归集的计数，旧版快照不含此字段。</summary>
+    public TrafficHour[]? Hours { get; init; }
+
+    /// <summary>服务快照包含已持久化的累计值，普通采集进程仅发送新增量。</summary>
+    public bool Archived { get; init; }
+    #endregion
+}
+
+/// <summary>一个本地小时内同一程序路径的流量。</summary>
+/// <param name="Date">本地日期。</param>
+/// <param name="Hour">本地小时。</param>
+/// <param name="Counter">程序路径及收发字节。</param>
+public sealed record TrafficHour(DateOnly Date, int Hour, ProcessTrafficCounter Counter);
 
 /// <summary>
 /// 一款软件及其组件在本次监测中的当日累计和每秒速率
@@ -105,7 +120,11 @@ public sealed class SoftwareTrafficAggregator
             throw new IOException(sample.Message);
         var today = DateOnly.FromDateTime(sample.LocalTime.DateTime);
         var seconds = sample.ElapsedSeconds - elapsed;
-        var hasRate = date == today && seconds > 0 && seconds <= 10 && sample.EventsLost == lost;
+        var hasRate =
+            date == today
+            && seconds > 0
+            && seconds <= (sample.Hours == null ? 10 : 90)
+            && sample.EventsLost == lost;
         var counters = sample.Counters.ToDictionary(
             x => Policy.Normalize(x.Path),
             StringComparer.OrdinalIgnoreCase

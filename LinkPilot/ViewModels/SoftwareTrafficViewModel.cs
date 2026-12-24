@@ -12,11 +12,14 @@ namespace LinkPilot;
 /// </summary>
 public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observable
 {
-    #region Prop
+    #region Field
     /// <summary>
     /// 当前显示的软件流量快照
     /// </summary>
     private SoftwareTrafficReading current = reading;
+    #endregion
+
+    #region Prop
 
     /// <summary>
     /// 软件下载速率格式化文本；首样本或监测停止时显示占位符
@@ -127,7 +130,7 @@ public sealed class SoftwareTrafficRow(SoftwareTrafficReading reading) : Observa
 }
 
 /// <summary>
-/// 独立于联网控制的按软件监测，用户显式启动一次 UAC，后台每秒读取真实快照
+/// 独立于联网控制的按软件监测，优先连接后台服务，未安装时使用管理员采集通道
 /// </summary>
 public sealed class SoftwareTrafficViewModel : Observable, IDisposable
 {
@@ -138,9 +141,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     private readonly Func<IReadOnlyList<SoftwareGroup>> groups;
 
     /// <summary>
-    /// 驱动软件流量的每秒采样
+    /// 每分钟刷新软件累计和区间平均速率
     /// </summary>
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(1) };
 
     /// <summary>
     /// 对完整进程快照累计并计算软件速率
@@ -151,6 +154,24 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     /// 是否正在处理快照，防止重叠读取
     /// </summary>
     private bool busy;
+
+    /// <summary>由统计页共享的每日历史。</summary>
+    private TrafficHistory? history;
+
+    /// <summary>等待正在进行的采样结束后再请求最终快照。</summary>
+    private readonly SemaphoreSlim sampling = new(1);
+
+    /// <summary>本次连接是否使用独立服务。</summary>
+    private bool service;
+
+    /// <summary>停止或退出过程中禁止定时采样和重复启动。</summary>
+    private bool finishing;
+
+    /// <summary>最终快照已移交，写失败后只重试落盘。</summary>
+    private bool drained;
+
+    /// <summary>待完成的停止或退出操作。</summary>
+    private Task? completion;
 
     /// <summary>
     /// 当前管理员采集通道；空值表示未运行
@@ -170,7 +191,7 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     /// <summary>
     /// 当前采集时间、归属覆盖和数据完整性说明
     /// </summary>
-    private string coverage = "点击开始监测并完成管理员授权；累计从本次监测开始计算。";
+    private string coverage = "点击开始监测并完成管理员授权；显示今日已归档的累计流量。";
 
     /// <summary>
     /// 最近一次启动或采集是否失败
@@ -229,6 +250,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
 
     #endregion
     #region Prop
+    /// <summary>正常启动时记录服务是否已配置，覆盖启动扫描尚未完成就退出的情况。</summary>
+    internal bool BackgroundEnabled { get; set; }
+
     /// <summary>
     /// 当前采集覆盖范围、累计时段和完整性说明
     /// </summary>
@@ -416,9 +440,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         }
         Start = new ActionCommand(
             async _ => await StartAsync(),
-            () => !disposed && channel == null && !busy
+            () => !disposed && channel == null && !busy && !finishing
         );
-        Stop = new ActionCommand(_ => StopMonitoring(), () => channel != null);
+        Stop = new ActionCommand(async _ => await StopAsync(), () => channel != null && !finishing);
         timer.Tick += OnTick;
     }
 
@@ -434,11 +458,50 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
 
     #endregion
     #region 流量采样
-    /// <summary>
-    /// 显式创建采集会话；拒绝 UAC 或采集失败时保持可重试状态
-    /// </summary>
-    internal async Task StartAsync()
+    /// <summary>启动时即显示已落盘的今日累计，不依赖管理员授权。</summary>
+    /// <param name="source">统计页共享历史。</param>
+    internal void AttachHistory(TrafficHistory source)
     {
+        history = source;
+        RestoreDay(DateOnly.FromDateTime(DateTime.Now));
+    }
+
+    /// <summary>按当前本地日期刷新累计，跨日不保留旧速率。</summary>
+    /// <param name="date">当前显示日期。</param>
+    internal void RestoreDay(DateOnly date)
+    {
+        if (history == null)
+            return;
+        UpdateRows(history.Totals(date, []));
+        NotifyEmptyState();
+        Updated?.Invoke();
+    }
+
+    /// <summary>按软件标识复用界面行，保留已退出程序的今日累计。</summary>
+    /// <param name="values">完整的当日读数。</param>
+    private void UpdateRows(IReadOnlyList<SoftwareTrafficReading> values)
+    {
+        Readings = values;
+        var existing = Rows.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var reading in values)
+            if (existing.Remove(reading.Id, out var row))
+                row.Update(reading);
+            else
+                Rows.Add(new(reading));
+        foreach (var removed in existing.Values)
+            Rows.Remove(removed);
+    }
+
+    /// <summary>连接后台服务或按需启动独立采集，冒烟模式仅使用隔离通道。</summary>
+    /// <param name="attach">只连接已有服务，不恢复用户手动暂停的采集。</param>
+    /// <param name="smoke">仅供原有真实回环检查。</param>
+    internal async Task StartAsync(bool attach = false, bool smoke = false)
+    {
+        if (disposed || finishing || channel != null)
+            return;
+        service = !smoke && TrafficServiceClient.Installed;
+        drained = false;
+        timer.Interval = smoke ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(1);
         hasStarted = true;
         hasSample = false;
         failed = false;
@@ -447,12 +510,12 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         unattributed = "—";
         eventsLost = "—";
         aggregator = new();
-        Rows.Clear();
+
         channel = new();
-        state = "正在启动软件流量监测，请完成管理员授权…";
+        state = service ? "正在连接流量服务…" : "正在启动软件流量监测，请完成管理员授权…";
         Publish();
-        await SampleAsync(true);
-        if (channel != null && !disposed)
+        await SampleAsync(true, attach);
+        if (channel != null && !disposed && !finishing)
             timer.Start();
     }
 
@@ -493,42 +556,72 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     /// <summary>
     /// 串行读取快照，迟到结果不覆盖新会话；连接失败后停止且不自动重复提权
     /// </summary>
-    private async Task SampleAsync(bool start = false)
+    /// <param name="start">是否首次连接。</param>
+    /// <param name="attach">是否保留服务暂停状态。</param>
+    /// <param name="final">是否立即归档并等待确认。</param>
+    /// <param name="pause">是否同时暂停服务。</param>
+    private async Task SampleAsync(
+        bool start = false,
+        bool attach = false,
+        bool final = false,
+        bool pause = false
+    )
     {
-        if (busy || disposed || channel == null)
+        if (!final && (busy || finishing))
             return;
+        await sampling.WaitAsync();
         var active = channel;
+        if (disposed || active == null || drained)
+        {
+            sampling.Release();
+            return;
+        }
         busy = true;
         CommandManager.InvalidateRequerySuggested();
         try
         {
-            var snapshot = await active.ReadAsync(start);
+            var snapshot = service
+                ? await TrafficServiceClient.RequestAsync(
+                    final
+                        ? pause
+                            ? "pause"
+                            : "flush"
+                        : start
+                            ? attach
+                                ? "attach"
+                                : "start"
+                            : "read"
+                )
+                : await active.ReadAsync(start, final);
             if (disposed || !ReferenceEquals(active, channel))
                 return;
+
             var known = groups();
-            var currentAggregator = aggregator;
-            var readings = await Task.Run(() => currentAggregator.Update(snapshot, known));
+            var readings = await Task.Run(() => aggregator.Update(snapshot, known));
             if (disposed || !ReferenceEquals(active, channel))
                 return;
-            Readings = readings;
-            Sampled?.Invoke(snapshot, readings);
+            history?.Import(snapshot, known);
+            if (final && (!service || pause))
+                drained = true;
+            var date = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
+            UpdateRows(history?.Totals(date, readings) ?? readings);
+            history?.Commit();
+            Sampled?.Invoke(snapshot, Readings);
+            if (snapshot.Message == "paused")
+            {
+                StopMonitoring();
+                return;
+            }
+            failed = false;
             hasSample = true;
             hasLostEvents = snapshot.EventsLost != 0;
             unattributed = TrafficViewModel.FormatBytes(snapshot.UnattributedBytes);
             eventsLost = snapshot.EventsLost.ToString("N0");
-            var existing = Rows.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
-            foreach (var reading in Readings)
-            {
-                if (existing.Remove(reading.Id, out var row))
-                    row.Update(reading);
-                else
-                    Rows.Add(new(reading));
-            }
-            foreach (var removed in existing.Values)
-                Rows.Remove(removed);
             state =
                 snapshot.EventsLost == 0
-                    ? "软件流量监测中 · 约每秒刷新"
+                    ? service
+                        ? "后台服务监测中 · 每分钟刷新"
+                        : "本次运行监测中 · 每分钟刷新"
                     : "软件流量监测中 · 已丢失事件，统计不完整";
             coverage =
                 $"{snapshot.LocalTime:yyyy-MM-dd HH:mm:ss} · {Readings.Count(x => x.Received + x.Sent > 0)} / {Readings.Count} 款有流量 · 上传 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Sent))} / 下载 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Received))} · 未归属 {TrafficViewModel.FormatBytes(snapshot.UnattributedBytes)} · 丢失 {snapshot.EventsLost} 个事件";
@@ -539,15 +632,69 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         {
             if (disposed || !ReferenceEquals(active, channel))
                 return;
-            StopMonitoring();
+            if (final)
+                throw;
+            if (!service && !hasSample && start && !drained)
+                StopMonitoring();
             failed = true;
             failedAfterSample = hasSample;
-            state = "软件流量监测失败，可重新开始：" + error.Message;
+            state =
+                (channel == null ? "监测失败，可重新开始：" : "采样或归档失败，将重试：")
+                + error.Message;
             Publish();
         }
         finally
         {
             busy = false;
+            sampling.Release();
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>用户手动停止时暂停服务，保存失败仍可再次点击。</summary>
+    internal async Task StopAsync()
+    {
+        try
+        {
+            await FinishAsync(true);
+        }
+        catch (Exception error)
+        {
+            state = "停止前归档失败，请重试：" + error.Message;
+            failed = true;
+            Publish();
+        }
+    }
+
+    /// <summary>与进行中的停止操作共享任务，只有归档确认成功后才允许关闭。</summary>
+    /// <param name="pause">手动停止时暂停服务，退出界面时保持服务运行。</param>
+    /// <returns>包含写入结果的完成任务。</returns>
+    internal Task FinishAsync(bool pause = false)
+    {
+        if (completion is { IsCompleted: false })
+            return completion;
+        return completion = FinishCoreAsync(pause);
+    }
+
+    /// <summary>串行等待末次快照和本地归档。</summary>
+    /// <param name="pause">是否同时暂停后台服务。</param>
+    private async Task FinishCoreAsync(bool pause)
+    {
+        finishing = true;
+        timer.Stop();
+        try
+        {
+            if (!pause && BackgroundEnabled && !hasStarted && channel == null)
+                await TrafficServiceClient.RequestAsync("flush");
+            await SampleAsync(final: true, pause: pause);
+            history?.Commit();
+            StopMonitoring();
+        }
+        finally
+        {
+            finishing = false;
+            if (channel != null && !drained && !disposed)
+                timer.Start();
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -560,7 +707,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         timer.Stop();
         channel?.Dispose();
         channel = null;
-        Readings = [];
+        Readings = Readings
+            .Select(x => x with { HasRate = false, Download = 0, Upload = 0 })
+            .ToArray();
         foreach (var row in Rows)
             row.Stop();
         state = "软件流量监测已停止";

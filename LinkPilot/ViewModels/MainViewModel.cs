@@ -361,7 +361,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     internal MainViewModel(string? isolatedRoot)
     {
         Navigate = new RelayCommand<string>(target => Page = target ?? "网络控制");
-        var traffic = new TrafficViewModel();
+        var traffic = new TrafficViewModel(isolatedRoot);
         NetworkControl = new(isolatedRoot, traffic);
         var softwareTraffic = NetworkControl.SoftwareTraffic;
         var analytics = new AnalyticsModel(
@@ -396,10 +396,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     #region 应用启动
     public async Task InitializeAsync()
     {
-        await NetworkControl.InitializeAsync();
         var monitor = TrafficStatistics.SoftwareTraffic;
-        if (!disposed && Settings.AutoMonitorSoftwareTraffic && monitor.Start.CanExecute(null))
-            await monitor.StartAsync();
+        monitor.BackgroundEnabled = TrafficServiceClient.Installed;
+        await NetworkControl.InitializeAsync();
+        if (!disposed && monitor.Start.CanExecute(null))
+        {
+            if (monitor.BackgroundEnabled)
+                await monitor.StartAsync(attach: true);
+            else if (Settings.AutoMonitorSoftwareTraffic)
+                await monitor.StartAsync();
+        }
     }
     #endregion
 }

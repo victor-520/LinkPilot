@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     /// </summary>
     private bool exitRequested;
 
+    /// <summary>正在等待最终归档时阻止重复退出。</summary>
+    private bool archiving;
+
     /// <summary>
     /// 当前主窗口对应的浮动流量窗口
     /// </summary>
@@ -173,8 +176,32 @@ public partial class MainWindow : Window
     /// <summary>
     /// 仅供托盘退出入口和显式冒烟模式结束应用，触发既有资源释放流程
     /// </summary>
-    internal void ExitApplication()
+    internal async void ExitApplication()
     {
+        if (exitRequested || archiving)
+            return;
+        archiving = true;
+        try
+        {
+            if (DataContext is MainViewModel vm)
+            {
+                await vm.TrafficStatistics.SoftwareTraffic.FinishAsync();
+                vm.TrafficStatistics.Traffic.CommitForExit();
+            }
+        }
+        catch (Exception error)
+        {
+            archiving = false;
+            RestoreFromTray();
+            MessageBox.Show(
+                this,
+                "流量尚未完成归档，已取消退出。请检查磁盘和服务后重试。\n" + error.Message,
+                "LinkPilot",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning
+            );
+            return;
+        }
         exitRequested = true;
         floatingWindow?.CloseForExit();
         floatingWindow = null;
@@ -339,14 +366,14 @@ public partial class MainWindow : Window
 
     #region 悬浮窗
     /// <summary>
-    /// 关闭与最小化共用同一小窗，绑定现有整机统计且保留拖动位置
+    /// 关闭与最小化共用同一小窗，共享整机速率和今日软件累计并保留拖动位置
     /// </summary>
     private void ShowFloatingWindow()
     {
         if (exitRequested || Dispatcher.HasShutdownStarted || DataContext is not MainViewModel vm)
             return;
         floatingWindow ??= new FloatingTrafficWindow(
-            vm.TrafficStatistics.Traffic,
+            vm.TrafficStatistics,
             RestoreFromTray,
             ExitApplication
         );

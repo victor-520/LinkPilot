@@ -40,8 +40,8 @@ internal static class FloatingWindowChecks
             "关闭主窗口后显示悬浮窗并保留后台主窗口"
         );
         Require(
-            ReferenceEquals(floating!.DataContext, vm.TrafficStatistics.Traffic),
-            "悬浮窗共享现有整机采样和累计"
+            ReferenceEquals(floating!.DataContext, vm.TrafficStatistics),
+            "悬浮窗共享整机速率和今日软件累计"
         );
         Require(
             floating.Topmost && !floating.ShowInTaskbar && !floating.ShowActivated,
@@ -66,7 +66,7 @@ internal static class FloatingWindowChecks
             {
                 ("UploadValue", vm.TrafficStatistics.Traffic.Upload),
                 ("DownloadValue", vm.TrafficStatistics.Traffic.Download),
-                ("TotalValue", vm.TrafficStatistics.Traffic.Total),
+                ("TotalValue", vm.TrafficStatistics.Analytics.TodayTotal),
             }
         )
         {

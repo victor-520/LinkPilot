@@ -69,7 +69,7 @@
                     x:Name="UploadValue"
                     AutomationProperties.Name="实时上传"
                     FontWeight="SemiBold"
-                    Text="{Binding Upload, Mode=OneWay}"
+                    Text="{Binding Traffic.Upload, Mode=OneWay}"
                     ToolTip="实时上传" />
             </Viewbox>
             <Border
@@ -99,7 +99,7 @@
                     x:Name="DownloadValue"
                     AutomationProperties.Name="实时下载"
                     FontWeight="SemiBold"
-                    Text="{Binding Download, Mode=OneWay}"
+                    Text="{Binding Traffic.Download, Mode=OneWay}"
                     ToolTip="实时下载" />
             </Viewbox>
             <Border
@@ -111,13 +111,13 @@
                 Grid.Column="8"
                 Width="12"
                 Height="12"
-                AutomationProperties.Name="总流量"
+                AutomationProperties.Name="今日软件累计消耗"
                 Data="M 2,4 C 2,0 16,0 16,4 C 16,8 2,8 2,4 L 2,14 C 2,18 16,18 16,14 L 16,4 M 2,9 C 2,13 16,13 16,9"
                 Stretch="Uniform"
                 Stroke="#CFBAFF"
                 StrokeLineJoin="Round"
                 StrokeThickness="1.3"
-                ToolTip="总流量 · 本次运行 / 当前整机统计范围" />
+                ToolTip="今日软件累计消耗 · 下载和上传合计" />
             <Viewbox
                 Grid.Column="10"
                 HorizontalAlignment="Left"
@@ -125,10 +125,10 @@
                 StretchDirection="DownOnly">
                 <TextBlock
                     x:Name="TotalValue"
-                    AutomationProperties.Name="总流量"
+                    AutomationProperties.Name="今日软件累计消耗"
                     FontWeight="SemiBold"
-                    Text="{Binding Total, Mode=OneWay}"
-                    ToolTip="总流量 · 本次运行 / 当前整机统计范围" />
+                    Text="{Binding Analytics.TodayTotal, Mode=OneWay}"
+                    ToolTip="今日软件累计消耗 · 下载和上传合计" />
             </Viewbox>
         </Grid>
     </Border>

@@ -89,7 +89,7 @@
                     x:Name="SummaryTraffic"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
-                    ToolTip="本次运行、当前网卡范围内的采集累计；不含启动前及采样缺口">
+                    ToolTip="当前网卡范围的今日累计，不含退出期间及采样缺口">
                     <TextBlock
                         Margin="0,0,10,0"
                         FontSize="20"
@@ -110,7 +110,7 @@
                     x:Name="SummaryScope"
                     VerticalAlignment="Center"
                     Foreground="#9CAEC5"
-                    Text="{Binding Traffic.Selected.Name, StringFormat=本次运行：{0}}"
+                    Text="{Binding Traffic.Selected.Name, StringFormat=今日累计：{0}}"
                     TextWrapping="Wrap"
                     ToolTip="{Binding Traffic.Coverage}" />
                 <Button
@@ -127,7 +127,7 @@
                             <MenuItem IsEnabled="False">
                                 <MenuItem.Header>
                                     <StackPanel>
-                                        <TextBlock Text="整机统计 · 本次运行" />
+                                        <TextBlock Text="整机统计 · 今日累计" />
                                         <TextBlock Margin="0,6,0,0">
                                             <TextBlock.Text>
                                                 <Binding
@@ -160,7 +160,7 @@
                                             Margin="0,6,0,0"
                                             FontSize="12"
                                             Foreground="#9CAEC5"
-                                            Text="本次运行 / 当前范围" />
+                                            Text="今日累计 / 当前范围" />
                                     </StackPanel>
                                 </MenuItem.Header>
                             </MenuItem>

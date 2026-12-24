@@ -412,7 +412,7 @@
                         <TextBlock
                             Foreground="{StaticResource MutedBrush}"
                             Text="今日已采集流量"
-                            ToolTip="本次运行、当前网卡范围内的累计；重启或切换范围清零，不包含启动前及采样缺口" />
+                            ToolTip="当前网卡范围的今日累计，重启后延续上次存档" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="23"

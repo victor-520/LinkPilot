@@ -57,6 +57,15 @@ public sealed class ProcessTrafficCollector : IDisposable
     /// 因进程路径不可读取而无法归属的事件字节
     /// </summary>
     private long unattributed;
+
+    /// <summary>尚未移交的小时增量，跨日后仍保留前一天的尾部事件。</summary>
+    private readonly Dictionary<
+        (DateOnly Date, int Hour, string Path),
+        ProcessTrafficCounter
+    > pending = [];
+
+    /// <summary>会话已停止并等待事件消费完成。</summary>
+    private bool drained;
     #endregion
 
     #region Ctor
@@ -120,8 +129,8 @@ public sealed class ProcessTrafficCollector : IDisposable
     {
         try
         {
-            session.Stop();
-            processing.GetAwaiter().GetResult();
+            if (!drained)
+                Drain();
         }
         finally
         {
@@ -134,19 +143,37 @@ public sealed class ProcessTrafficCollector : IDisposable
     #endregion
 
     #region 软件流量采集
+    /// <summary>停止 ETW 后等待已缓冲事件处理完毕。</summary>
+    private void Drain()
+    {
+        session.Stop();
+        processing.GetAwaiter().GetResult();
+        drained = true;
+    }
+
     /// <summary>
     /// 复制当日事件累计；ETW 停止或失败时明确失败，不返回伪造零速率
     /// </summary>
+    /// <param name="final">停止采集并取回尾部事件。</param>
     /// <returns>路径计数、未归属字节和内核报告的丢事件数</returns>
-    public ProcessTrafficSnapshot Capture()
+    public ProcessTrafficSnapshot Capture(bool final = false)
     {
+        // 后台服务在界面退出后仍要采集，主动请求提交缓冲事件，迟到事件由下一批接收。
+        if (!final && !drained)
+            session.Flush();
         var lost = session.EventsLost;
+        if (final && !drained)
+            Drain();
         lock (gate)
         {
-            if (failure != null || processing.IsCompleted)
+            if (failure != null || (!drained && processing.IsCompleted))
                 throw new IOException("软件流量采集已停止：" + (failure ?? "事件处理线程已退出。"));
             var now = DateTimeOffset.Now;
             ResetDate(now.LocalDateTime);
+            var hours = pending
+                .Select(x => new TrafficHour(x.Key.Date, x.Key.Hour, x.Value))
+                .ToArray();
+            pending.Clear();
             return new(
                 true,
                 "正在采集",
@@ -156,7 +183,10 @@ public sealed class ProcessTrafficCollector : IDisposable
                 unattributed,
                 lost,
                 session.SessionName
-            );
+            )
+            {
+                Hours = hours,
+            };
         }
     }
 
@@ -170,7 +200,7 @@ public sealed class ProcessTrafficCollector : IDisposable
     }
 
     /// <summary>
-    /// 将事件归入已确认路径；仅计当前本地日期，不补算启动前或跨日延迟事件
+    /// 将事件归入已确认路径；按事件时间保留跨小时及跨日延迟事件
     /// </summary>
     private void Record(int pid, DateTime timestamp, int size, bool received)
     {
@@ -180,7 +210,18 @@ public sealed class ProcessTrafficCollector : IDisposable
         lock (gate)
         {
             ResetDate(DateTime.Now);
-            if (DateOnly.FromDateTime(timestamp) != date)
+            var eventDate = DateOnly.FromDateTime(timestamp);
+            if (path != null)
+            {
+                var key = (eventDate, timestamp.Hour, path);
+                pending.TryGetValue(key, out var prior);
+                pending[key] = new(
+                    path,
+                    (prior?.Received ?? 0) + (received ? size : 0),
+                    (prior?.Sent ?? 0) + (received ? 0 : size)
+                );
+            }
+            if (eventDate != date)
                 return;
             if (path == null)
             {
