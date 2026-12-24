@@ -17,6 +17,34 @@
     UseLayoutRounding="True"
     WindowStartupLocation="Manual"
     WindowStyle="None">
+    <Window.Resources>
+        <Style x:Key="FloatingTip" TargetType="ToolTip">
+            <Setter Property="Background" Value="#102232" />
+            <Setter Property="Foreground" Value="#EAF2FD" />
+            <Setter Property="BorderBrush" Value="#38536D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Placement" Value="Top" />
+            <Setter Property="VerticalOffset" Value="-4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="5"
+                            SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Border
         Margin="2"
         Padding="6,3"
@@ -25,10 +53,12 @@
         BorderThickness="1"
         CornerRadius="7"
         Cursor="SizeAll"
-        MouseLeftButtonDown="DragOrRestore"
-        ToolTip="拖动移动 · 双击打开 LinkPilot · 右键更多操作">
+        MouseLeftButtonDown="DragOrRestore">
+        <Border.ToolTip>
+            <ToolTip Content="拖动移动 · 双击打开 LinkPilot · 右键更多操作" Style="{StaticResource FloatingTip}" />
+        </Border.ToolTip>
         <Border.ContextMenu>
-            <ContextMenu>
+            <ContextMenu Width="152" Style="{StaticResource Ui.Menu}">
                 <MenuItem Click="RestoreMainWindow" Header="显示主窗口" />
                 <Separator />
                 <MenuItem Click="ExitApplication" Header="退出" />
@@ -58,8 +88,11 @@
                 StrokeEndLineCap="Round"
                 StrokeLineJoin="Round"
                 StrokeStartLineCap="Round"
-                StrokeThickness="1.3"
-                ToolTip="实时上传" />
+                StrokeThickness="1.3">
+                <Path.ToolTip>
+                    <ToolTip Content="实时上传" Style="{StaticResource FloatingTip}" />
+                </Path.ToolTip>
+            </Path>
             <Viewbox
                 Grid.Column="2"
                 HorizontalAlignment="Left"
@@ -69,8 +102,11 @@
                     x:Name="UploadValue"
                     AutomationProperties.Name="实时上传"
                     FontWeight="SemiBold"
-                    Text="{Binding Traffic.Upload, Mode=OneWay}"
-                    ToolTip="实时上传" />
+                    Text="{Binding Traffic.Upload, Mode=OneWay}">
+                    <TextBlock.ToolTip>
+                        <ToolTip Content="实时上传" Style="{StaticResource FloatingTip}" />
+                    </TextBlock.ToolTip>
+                </TextBlock>
             </Viewbox>
             <Border
                 Grid.Column="3"
@@ -88,8 +124,11 @@
                 StrokeEndLineCap="Round"
                 StrokeLineJoin="Round"
                 StrokeStartLineCap="Round"
-                StrokeThickness="1.3"
-                ToolTip="实时下载" />
+                StrokeThickness="1.3">
+                <Path.ToolTip>
+                    <ToolTip Content="实时下载" Style="{StaticResource FloatingTip}" />
+                </Path.ToolTip>
+            </Path>
             <Viewbox
                 Grid.Column="6"
                 HorizontalAlignment="Left"
@@ -99,8 +138,11 @@
                     x:Name="DownloadValue"
                     AutomationProperties.Name="实时下载"
                     FontWeight="SemiBold"
-                    Text="{Binding Traffic.Download, Mode=OneWay}"
-                    ToolTip="实时下载" />
+                    Text="{Binding Traffic.Download, Mode=OneWay}">
+                    <TextBlock.ToolTip>
+                        <ToolTip Content="实时下载" Style="{StaticResource FloatingTip}" />
+                    </TextBlock.ToolTip>
+                </TextBlock>
             </Viewbox>
             <Border
                 Grid.Column="7"
@@ -116,8 +158,11 @@
                 Stretch="Uniform"
                 Stroke="#CFBAFF"
                 StrokeLineJoin="Round"
-                StrokeThickness="1.3"
-                ToolTip="今日软件累计消耗 · 下载和上传合计" />
+                StrokeThickness="1.3">
+                <Path.ToolTip>
+                    <ToolTip Content="今日软件累计消耗 · 下载和上传合计" Style="{StaticResource FloatingTip}" />
+                </Path.ToolTip>
+            </Path>
             <Viewbox
                 Grid.Column="10"
                 HorizontalAlignment="Left"
@@ -127,8 +172,11 @@
                     x:Name="TotalValue"
                     AutomationProperties.Name="今日软件累计消耗"
                     FontWeight="SemiBold"
-                    Text="{Binding Analytics.TodayTotal, Mode=OneWay}"
-                    ToolTip="今日软件累计消耗 · 下载和上传合计" />
+                    Text="{Binding Analytics.TodayTotal, Mode=OneWay}">
+                    <TextBlock.ToolTip>
+                        <ToolTip Content="今日软件累计消耗 · 下载和上传合计" Style="{StaticResource FloatingTip}" />
+                    </TextBlock.ToolTip>
+                </TextBlock>
             </Viewbox>
         </Grid>
     </Border>
