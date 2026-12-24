@@ -21,18 +21,22 @@ public sealed class Wfp : IDisposable
     /// 当前实例创建的 WFP 子层标识
     /// </summary>
     private readonly Guid sublayer = Guid.NewGuid();
+
     /// <summary>
     /// 当前实例已安装的过滤器标识，供核对与替换策略时使用
     /// </summary>
     private List<ulong> ids = [];
+
     /// <summary>
     /// WFP 应用程序标识条件的原生字段键
     /// </summary>
     private static readonly Guid AppId = new("d78e1e87-8644-4ea5-9437-d809ecefc971");
+
     /// <summary>
     /// 本工具用于应用流量规则的 IPv4 / IPv6 ALE 入站和出站层
     /// </summary>
     private IntPtr engine;
+
     /// <summary>
     /// 本工具用于应用流量规则的四个 ALE 过滤层标识
     /// </summary>
@@ -92,10 +96,48 @@ public sealed class Wfp : IDisposable
 
     #region WFP 过滤器构造与应用
     /// <summary>
+    /// 将系统例外展开为按服务身份隔离的规则，兼容联网检测服务直接发起的 DNS 查询
+    /// </summary>
+    /// <param name="mode">生成过滤计划的策略模式</param>
+    /// <param name="plan">待展开的单条过滤计划</param>
+    /// <returns>服务名和协议号；普通应用规则不附加服务条件</returns>
+    public static IEnumerable<(string? Service, byte Protocol)> ServiceBindings(
+        string mode,
+        RulePlan plan
+    )
+    {
+        if (!plan.DnsOnly)
+        {
+            if (plan.Support == NetworkSupport.None)
+                yield return (null, 0);
+            else
+            {
+                var definition = SupportDefinition(plan.Support);
+                yield return (definition.Service, definition.Protocol);
+            }
+            yield break;
+        }
+        if (!plan.Permit || plan.NotEqual || plan.Support != NetworkSupport.None)
+            throw new InvalidOperationException("DNS 例外不能与其他规则混用。");
+        foreach (byte protocol in new byte[] { 6, 17 })
+        {
+            yield return ("Dnscache", protocol);
+            if (mode == "all")
+            {
+                yield return (SupportDefinition(NetworkSupport.ConnectivityNla).Service, protocol);
+                yield return (
+                    SupportDefinition(NetworkSupport.ConnectivityProfile).Service,
+                    protocol
+                );
+            }
+        }
+    }
+
+    /// <summary>
     /// DNS 条件使用 AND 联合精确宿主、服务访问检查、传输协议及远端端口，不放行其他 svchost 通信
     /// </summary>
     /// <param name="appBlob">系统宿主的 WFP 应用标识</param>
-    /// <param name="serviceDescriptor">只授予 DNS 服务 SID 的安全描述符 Blob</param>
+    /// <param name="serviceDescriptor">仅授予当前 DNS 查询服务 SID 的安全描述符 Blob</param>
     /// <param name="protocol">TCP 6 或 UDP 17</param>
     /// <returns>可封送到 ALE 出站层的四个等值条件</returns>
     public static Condition[] BuildDnsConditions(
@@ -119,8 +161,64 @@ public sealed class Wfp : IDisposable
     {
         var definition = SupportDefinition(support);
         return BuildServiceConditions(
-            appBlob, serviceDescriptor, definition.Protocol, definition.RemotePort, definition.LocalPort
+            appBlob,
+            serviceDescriptor,
+            definition.Protocol,
+            definition.RemotePort,
+            definition.LocalPort
         );
+    }
+
+    /// <summary>
+    /// 全禁模式有放行应用时，允许系统在新链路上发现 IPv6 路由器并解析邻居地址
+    /// </summary>
+    /// <param name="mode">当前策略模式</param>
+    /// <param name="plans">当前策略生成的过滤计划</param>
+    /// <param name="systemBlob">WFP 的 System 应用标识缓冲区</param>
+    /// <returns>按方向限定的 ICMPv6 发现报文条件，类型和代码复用本地与远端端口字段</returns>
+    public static IEnumerable<(Guid Layer, Condition[] Conditions)> DiscoveryFilters(
+        string mode,
+        IReadOnlyList<RulePlan> plans,
+        IntPtr systemBlob
+    )
+    {
+        if (
+            mode != "all"
+            || !plans.Any(p => p.Permit && !p.DnsOnly && p.Support == NetworkSupport.None)
+        )
+            yield break;
+        if (systemBlob == IntPtr.Zero)
+            throw new InvalidOperationException("IPv6 发现规则缺少系统应用标识。");
+        foreach (ushort type in new ushort[] { 133, 134, 135, 136 })
+        {
+            Condition[] conditions =
+            [
+                new()
+                {
+                    Key = AppId,
+                    Value = new() { Type = 12, Pointer = systemBlob },
+                },
+                new()
+                {
+                    Key = new("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7"),
+                    Value = new() { Type = 1, UInt8 = 58 },
+                },
+                new()
+                {
+                    Key = new("0c1ba1af-5765-453f-af22-a8f791ac775b"),
+                    Value = new() { Type = 2, UInt16 = type },
+                },
+                new()
+                {
+                    Key = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"),
+                    Value = new() { Type = 2, UInt16 = 0 },
+                },
+            ];
+            if (type != 134)
+                yield return (Layers[1], conditions);
+            if (type != 133)
+                yield return (Layers[3], conditions);
+        }
     }
 
     /// <summary>
@@ -128,30 +226,37 @@ public sealed class Wfp : IDisposable
     /// </summary>
     /// <param name="plan">待安装的规则</param>
     /// <returns>该规则允许使用的 ALE 层</returns>
-    public static Guid[] FilterLayers(RulePlan plan) => plan.Support switch
-    {
-        NetworkSupport.None => plan.DnsOnly ? Layers.Take(2).ToArray() : Layers.ToArray(),
-        NetworkSupport.DhcpV4 => [Layers[0], Layers[2]],
-        NetworkSupport.DhcpV6 => [Layers[1], Layers[3]],
-        NetworkSupport.ConnectivityNla or NetworkSupport.ConnectivityProfile => Layers.Take(2).ToArray(),
-        _ => throw new InvalidOperationException("未知系统网络依赖。"),
-    };
+    public static Guid[] FilterLayers(RulePlan plan) =>
+        plan.Support switch
+        {
+            NetworkSupport.None => plan.DnsOnly ? Layers.Take(2).ToArray() : Layers.ToArray(),
+            NetworkSupport.DhcpV4 => [Layers[0], Layers[2]],
+            NetworkSupport.DhcpV6 => [Layers[1], Layers[3]],
+            NetworkSupport.ConnectivityNla or NetworkSupport.ConnectivityProfile => Layers
+                .Take(2)
+                .ToArray(),
+            _ => throw new InvalidOperationException("未知系统网络依赖。"),
+        };
 
     /// <summary>
     /// 返回系统网络依赖对应的服务名、传输协议和端口
     /// </summary>
     /// <param name="support">系统网络依赖类别</param>
     /// <returns>服务名、IP 协议号、远端端口和本地端口；本地端口为零表示不限定</returns>
-    private static (string Service, byte Protocol, ushort RemotePort, ushort LocalPort) SupportDefinition(
-        NetworkSupport support
-    ) => support switch
-    {
-        NetworkSupport.DhcpV4 => ("Dhcp", 17, 67, 68),
-        NetworkSupport.DhcpV6 => ("Dhcp", 17, 547, 546),
-        NetworkSupport.ConnectivityNla => ("NlaSvc", 6, 80, 0),
-        NetworkSupport.ConnectivityProfile => ("netprofm", 6, 80, 0),
-        _ => throw new InvalidOperationException("未知系统网络依赖。"),
-    };
+    private static (
+        string Service,
+        byte Protocol,
+        ushort RemotePort,
+        ushort LocalPort
+    ) SupportDefinition(NetworkSupport support) =>
+        support switch
+        {
+            NetworkSupport.DhcpV4 => ("Dhcp", 17, 67, 68),
+            NetworkSupport.DhcpV6 => ("Dhcp", 17, 547, 546),
+            NetworkSupport.ConnectivityNla => ("NlaSvc", 6, 80, 0),
+            NetworkSupport.ConnectivityProfile => ("netprofm", 6, 80, 0),
+            _ => throw new InvalidOperationException("未知系统网络依赖。"),
+        };
 
     /// <summary>
     /// 构造同时限定宿主应用、服务 SID、协议和远端端口的 WFP 条件
@@ -197,11 +302,15 @@ public sealed class Wfp : IDisposable
         ];
         if (localPort == 0)
             return conditions;
-        return [.. conditions, new()
-        {
-            Key = new("0c1ba1af-5765-453f-af22-a8f791ac775b"),
-            Value = new() { Type = 2, UInt16 = localPort },
-        }];
+        return
+        [
+            .. conditions,
+            new()
+            {
+                Key = new("0c1ba1af-5765-453f-af22-a8f791ac775b"),
+                Value = new() { Type = 2, UInt16 = localPort },
+            },
+        ];
     }
 
     /// <summary>
@@ -226,12 +335,22 @@ public sealed class Wfp : IDisposable
         if (plan.Support != NetworkSupport.None)
         {
             var definition = SupportDefinition(plan.Support);
-            if (!plan.Permit || plan.DnsOnly
+            if (
+                !plan.Permit
+                || plan.DnsOnly
                 || conditionCount != (definition.LocalPort == 0 ? 4u : 5u)
-                || !Policy.SamePath(plan.Path!, Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe"))
-                || !FilterLayers(plan).Contains(layer))
-                throw new InvalidOperationException("系统网络例外必须限定宿主、服务、协议、端口和适用层。");
+                || !Policy.SamePath(
+                    plan.Path!,
+                    Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.System),
+                        "svchost.exe"
+                    )
+                )
+                || !FilterLayers(plan).Contains(layer)
+            )
+                throw new InvalidOperationException(
+                    "系统网络例外必须限定宿主、服务、协议、端口和适用层。"
+                );
         }
         if (
             plan.DnsOnly
@@ -257,8 +376,9 @@ public sealed class Wfp : IDisposable
             Display = new()
             {
                 Name =
-                    plan.Support != NetworkSupport.None ? $"LinkPilot: network support {plan.Support}"
-                    : plan.DnsOnly ? "LinkPilot: DNS Client TCP/UDP 53"
+                    plan.Support != NetworkSupport.None
+                        ? $"LinkPilot: network support {plan.Support}"
+                    : plan.DnsOnly ? "LinkPilot: system DNS TCP/UDP 53"
                     : plan.Permit ? "LinkPilot: application exception"
                     : "LinkPilot: block",
             },
@@ -289,7 +409,7 @@ public sealed class Wfp : IDisposable
             foreach (var id in ids)
                 Check(FwpmFilterDeleteById0(engine, id));
             foreach (var plan in plans)
-            foreach (byte protocol in plan.DnsOnly ? new byte[] { 6, 17 } : new byte[] { 0 })
+            foreach (var (service, protocol) in ServiceBindings(policy.Mode, plan))
             {
                 IntPtr blob = IntPtr.Zero,
                     condition = IntPtr.Zero,
@@ -315,9 +435,8 @@ public sealed class Wfp : IDisposable
                                 Value = new() { Type = 12, Pointer = blob },
                             },
                         ];
-                        if (plan.DnsOnly || plan.Support != NetworkSupport.None)
+                        if (service != null)
                         {
-                            var service = plan.DnsOnly ? "Dnscache" : SupportDefinition(plan.Support).Service;
                             var sid = (SecurityIdentifier)
                                 new NTAccount("NT SERVICE", service).Translate(
                                     typeof(SecurityIdentifier)
@@ -351,13 +470,7 @@ public sealed class Wfp : IDisposable
                     }
                     foreach (var key in FilterLayers(plan))
                     {
-                        var filter = BuildFilter(
-                            plan,
-                            key,
-                            sublayer,
-                            condition,
-                            conditionCount
-                        );
+                        var filter = BuildFilter(plan, key, sublayer, condition, conditionCount);
                         Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out var id));
                         next.Add(id);
                     }
@@ -372,6 +485,51 @@ public sealed class Wfp : IDisposable
                         Marshal.FreeHGlobal(descriptorBlob);
                     if (descriptorData != IntPtr.Zero)
                         Marshal.FreeHGlobal(descriptorData);
+                }
+            }
+            if (policy.Mode == "all" && plans.Any(p => p.DnsOnly))
+            {
+                const string system = "System";
+                var data = Marshal.StringToHGlobalUni(system);
+                IntPtr app = IntPtr.Zero,
+                    buffer = IntPtr.Zero;
+                try
+                {
+                    app = Marshal.AllocHGlobal(Marshal.SizeOf<Blob>());
+                    Marshal.StructureToPtr(
+                        new Blob { Size = (uint)((system.Length + 1) * sizeof(char)), Data = data },
+                        app,
+                        false
+                    );
+                    var size = Marshal.SizeOf<Condition>();
+                    foreach (var (layer, conditions) in DiscoveryFilters(policy.Mode, plans, app))
+                    {
+                        buffer = Marshal.AllocHGlobal(size * conditions.Length);
+                        for (var i = 0; i < conditions.Length; i++)
+                            Marshal.StructureToPtr(
+                                conditions[i],
+                                IntPtr.Add(buffer, i * size),
+                                false
+                            );
+                        var filter = BuildFilter(
+                            new(system, false, true),
+                            layer,
+                            sublayer,
+                            buffer,
+                            (uint)conditions.Length
+                        );
+                        filter.Display.Name = "LinkPilot: IPv6 neighbor discovery";
+                        Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out var id));
+                        next.Add(id);
+                        Marshal.FreeHGlobal(buffer);
+                        buffer = IntPtr.Zero;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buffer);
+                    Marshal.FreeHGlobal(app);
+                    Marshal.FreeHGlobal(data);
                 }
             }
             Check(FwpmTransactionCommit0(engine));
@@ -537,6 +695,7 @@ public sealed class Wfp : IDisposable
         /// WFP 动作类型编号
         /// </summary>
         public uint Type;
+
         /// <summary>
         /// 动作类型对应的标识
         /// </summary>
@@ -555,6 +714,7 @@ public sealed class Wfp : IDisposable
         /// 缓冲区字节数
         /// </summary>
         public uint Size;
+
         /// <summary>
         /// 缓冲区起始地址
         /// </summary>
@@ -573,10 +733,12 @@ public sealed class Wfp : IDisposable
         /// 条件字段的 WFP 标识
         /// </summary>
         public Guid Key;
+
         /// <summary>
         /// 条件使用的匹配运算符
         /// </summary>
         public uint Match;
+
         /// <summary>
         /// 待比较的原生条件值
         /// </summary>
@@ -595,6 +757,7 @@ public sealed class Wfp : IDisposable
         /// 联合体低 64 位
         /// </summary>
         public ulong Low;
+
         /// <summary>
         /// 联合体高 64 位
         /// </summary>
@@ -634,58 +797,72 @@ public sealed class Wfp : IDisposable
         /// 过滤器唯一标识
         /// </summary>
         public Guid Key;
+
         /// <summary>
         /// 过滤器显示名称和说明
         /// </summary>
         public DisplayData Display;
+
         /// <summary>
         /// 过滤器标志
         /// </summary>
         public uint Flags;
+
         /// <summary>
         /// 提供程序对象地址；未指定时为空
         /// </summary>
         public IntPtr Provider;
+
         /// <summary>
         /// 过滤器附加数据
         /// </summary>
         public Blob Data;
+
         /// <summary>
         /// 过滤器所属的 WFP 层标识
         /// </summary>
         public Guid Layer;
+
         /// <summary>
         /// 过滤器所属的子层标识
         /// </summary>
         public Guid SubLayer;
+
         /// <summary>
         /// 过滤器权重
         /// </summary>
         public Value Weight;
+
         /// <summary>
         /// 匹配条件数量
         /// </summary>
         public uint Count;
+
         /// <summary>
         /// 匹配条件数组的原生内存地址
         /// </summary>
         public IntPtr Conditions;
+
         /// <summary>
         /// 过滤器匹配后的处理动作
         /// </summary>
         public ActionData Action;
+
         /// <summary>
         /// 过滤器的原生上下文数据
         /// </summary>
         public ContextData Context;
+
         /// <summary>
         /// WFP 保留字段
         /// </summary>
         public IntPtr Reserved;
+
         /// <summary>
         /// WFP 分配的过滤器标识
         /// </summary>
         public ulong Id;
+
         /// <summary>
         /// WFP 计算出的有效权重
         /// </summary>
@@ -704,22 +881,27 @@ public sealed class Wfp : IDisposable
         /// 会话唯一标识
         /// </summary>
         public Guid Key;
+
         /// <summary>
         /// 会话显示名称和说明
         /// </summary>
         public DisplayData Display;
+
         /// <summary>
         /// 会话标志；本工具使用动态会话标志
         /// </summary>
         public uint Flags;
+
         /// <summary>
         /// 会话空闲超时秒数
         /// </summary>
         public uint Timeout;
+
         /// <summary>
         /// 创建会话的进程标识
         /// </summary>
         public uint Pid;
+
         /// <summary>
         /// 会话安全主体标识的原生地址
         /// </summary>
@@ -750,22 +932,27 @@ public sealed class Wfp : IDisposable
         /// 子层唯一标识
         /// </summary>
         public Guid Key;
+
         /// <summary>
         /// 子层显示名称和说明
         /// </summary>
         public DisplayData Display;
+
         /// <summary>
         /// 子层标志
         /// </summary>
         public uint Flags;
+
         /// <summary>
         /// 提供程序对象地址；未指定时为空
         /// </summary>
         public IntPtr Provider;
+
         /// <summary>
         /// 子层附加数据
         /// </summary>
         public Blob Data;
+
         /// <summary>
         /// 子层权重
         /// </summary>

@@ -36,7 +36,39 @@ internal static class NetworkRecoveryChecks
                 !policy.IsBlocked(target) && policy.IsBlocked(unrelated),
                 "网络依赖不放行其他软件"
             );
-            var support = policy.Plan().Where(x => x.Support != NetworkSupport.None).ToList();
+            var plans = policy.Plan();
+            var dns = plans.Single(p => p.DnsOnly);
+            var bindings = Wfp.ServiceBindings(policy.Mode, dns).ToArray();
+            string[] services =
+                policy.Mode == "all" ? ["Dnscache", "NlaSvc", "netprofm"] : ["Dnscache"];
+            Require(
+                bindings.Length == services.Length * 2
+                    && Wfp.FilterLayers(dns).SequenceEqual(new[] { ipv4, ipv6 }),
+                "系统 DNS 仅匹配 IPv4 和 IPv6 出站层"
+            );
+            foreach (byte protocol in new byte[] { 6, 17 })
+            {
+                var query = Wfp.BuildDnsConditions(new IntPtr(1), new IntPtr(2), protocol);
+                Require(
+                    bindings
+                        .Where(b => b.Protocol == protocol)
+                        .Select(b => b.Service)
+                        .SequenceEqual(services)
+                        && query.Length == 4
+                        && query[0].Value.Pointer == new IntPtr(1)
+                        && query[1].Value.Pointer == new IntPtr(2)
+                        && query[2].Value.UInt8 == protocol
+                        && query[3].Value.UInt16 == 53,
+                    "联网探测 DNS 仅授权指定系统服务的 TCP/UDP 53，独占模式保留原范围"
+                );
+            }
+            Require(
+                plans
+                    .Where(p => !p.DnsOnly && p.Support == NetworkSupport.None)
+                    .All(p => Wfp.ServiceBindings(policy.Mode, p).Single().Service == null),
+                "普通应用和兜底阻止规则不附加服务条件"
+            );
+            var support = plans.Where(x => x.Support != NetworkSupport.None).ToList();
             Require(
                 support.Count == 4 && support.All(x => x.Permit),
                 "新旧独占及全禁放行都保留重连依赖"
@@ -63,7 +95,8 @@ internal static class NetworkRecoveryChecks
                 {
                     var v4 = plan.Support == NetworkSupport.DhcpV4;
                     Require(
-                        conditions.Length == 5
+                        Wfp.ServiceBindings(policy.Mode, plan).Single().Service == "Dhcp"
+                            && conditions.Length == 5
                             && conditions[2].Value.UInt8 == 17
                             && conditions[3].Value.UInt16 == (v4 ? 67 : 547)
                             && conditions[4].Key == new Guid("0c1ba1af-5765-453f-af22-a8f791ac775b")
@@ -134,7 +167,44 @@ internal static class NetworkRecoveryChecks
                 );
             }
         }
+        var system = new IntPtr(3);
+        var discovery = Wfp.DiscoveryFilters("all", policies[2].Plan(), system).ToArray();
+        Require(
+            discovery.Length == 6
+                && discovery.All(x =>
+                    x.Conditions.Length == 4
+                    && x.Conditions.All(c => c.Match == 0)
+                    && x.Conditions[0].Key == new Guid("d78e1e87-8644-4ea5-9437-d809ecefc971")
+                    && x.Conditions[0].Value.Pointer == system
+                    && x.Conditions[1].Key == new Guid("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7")
+                    && x.Conditions[1].Value.UInt8 == 58
+                    && x.Conditions[2].Key == new Guid("0c1ba1af-5765-453f-af22-a8f791ac775b")
+                    && x.Conditions[3].Key == new Guid("c35a604d-d22b-4e1a-91b4-68f674ee674b")
+                    && x.Conditions[3].Value.UInt16 == 0
+                ),
+            "IPv6 发现只匹配系统 ICMPv6，代码为零"
+        );
+        Require(
+            discovery
+                .Where(x => x.Layer == ipv6)
+                .Select(x => x.Conditions[2].Value.UInt16)
+                .Order()
+                .SequenceEqual(new ushort[] { 133, 135, 136 })
+                && discovery
+                    .Where(x => x.Layer == inbound6)
+                    .Select(x => x.Conditions[2].Value.UInt16)
+                    .Order()
+                    .SequenceEqual(new ushort[] { 134, 135, 136 }),
+            "路由请求仅出站、路由通告仅入站，邻居请求和通告双向匹配"
+        );
         var blocked = new Policy { Mode = "all" }.Plan();
+        Require(
+            !Wfp.DiscoveryFilters("all", blocked, system).Any()
+                && !Wfp.DiscoveryFilters("custom", new Policy { Blocked = [target] }.Plan(), system)
+                    .Any()
+                && policies.Take(2).All(p => !Wfp.DiscoveryFilters(p.Mode, p.Plan(), system).Any()),
+            "纯全禁、自定义与独占模式不附加 IPv6 发现例外"
+        );
         Require(
             blocked.Count == 3
                 && blocked.Contains(new RulePlan(null, false))
@@ -155,7 +225,7 @@ internal static class NetworkRecoveryChecks
             Wfp.BuildNetworkSupportConditions(NetworkSupport.DhcpV4, IntPtr.Zero, new IntPtr(2))
         );
         Console.WriteLine(
-            "PASS 系统网络重连依赖、DHCP 双向端口与地址族、联网检测及隔离边界；未安装过滤器"
+            "PASS 双栈 DHCP、系统 DNS、联网检测、IPv6 邻居发现及软件隔离边界；未安装过滤器"
         );
     }
 
