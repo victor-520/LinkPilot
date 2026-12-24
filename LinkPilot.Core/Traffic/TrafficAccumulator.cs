@@ -7,7 +7,13 @@ namespace LinkPilot.Core;
 /// <param name="Name">网卡显示名称</param>
 /// <param name="Received">系统累计接收字节数</param>
 /// <param name="Sent">系统累计发送字节数</param>
-public sealed record NetworkCounter(string Id, string Name, long Received, long Sent);
+public sealed record NetworkCounter(string Id, string Name, long Received, long Sent)
+{
+    #region Prop
+    /// <summary>Windows 网络组件标记，未知类型仅供单网卡查看。</summary>
+    public bool? Physical { get; init; }
+    #endregion
+}
 
 /// <summary>
 /// 当前本地日期内已采集的字节、每秒速率，以及无法计量的采样间隔数

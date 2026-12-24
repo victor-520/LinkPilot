@@ -366,7 +366,7 @@ public partial class MainWindow : Window
 
     #region 悬浮窗
     /// <summary>
-    /// 关闭与最小化共用同一小窗，共享整机速率和今日软件累计并保留拖动位置
+    /// 关闭与最小化共用同一小窗，共享整机速率和今日整机进程累计并保留拖动位置
     /// </summary>
     private void ShowFloatingWindow()
     {

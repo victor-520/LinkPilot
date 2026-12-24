@@ -9,7 +9,7 @@ using Forms = System.Windows.Forms;
 namespace LinkPilot;
 
 /// <summary>
-/// 后台流量小窗；复用整机速率与今日软件归档，显示时不激活，位置仅在本次运行保留
+/// 后台流量小窗；复用整机速率与今日整机进程累计，显示时不激活，位置仅在本次运行保留
 /// </summary>
 public partial class FloatingTrafficWindow : Window
 {
@@ -32,7 +32,7 @@ public partial class FloatingTrafficWindow : Window
 
     #region Ctor
     /// <summary>
-    /// 显示整机实时速率和今日软件累计消耗
+    /// 显示整机实时速率和今日整机进程累计
     /// </summary>
     /// <param name="statistics">主窗口共享的流量统计视图模型</param>
     /// <param name="restore">恢复主窗口的操作</param>

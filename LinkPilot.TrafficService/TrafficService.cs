@@ -137,6 +137,12 @@ internal sealed class TrafficService : ServiceBase
         lock (gate)
         {
             shutdown.Token.ThrowIfCancellationRequested();
+            if (command == "live")
+            {
+                if (collector != null)
+                    return collector.Preview();
+                command = "attach";
+            }
             var marker = Path.Combine(AppContext.BaseDirectory, "paused");
             if (command == "start" && collector == null)
             {

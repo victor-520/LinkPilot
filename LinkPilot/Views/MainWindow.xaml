@@ -411,12 +411,12 @@
                     <StackPanel>
                         <TextBlock
                             Foreground="{StaticResource MutedBrush}"
-                            Text="今日已采集流量"
-                            ToolTip="当前网卡范围的今日累计，重启后延续上次存档" />
+                            Text="今日整机进程流量"
+                            ToolTip="{Binding TrafficStatistics.SoftwareTraffic.Breakdown}" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="23"
-                            Text="{Binding TrafficStatistics.Traffic.Total}" />
+                            Text="{Binding TrafficStatistics.SoftwareTraffic.MachineTotal}" />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Card}">

@@ -43,7 +43,69 @@ public sealed record ProcessTrafficSnapshot(
 /// <param name="Date">本地日期。</param>
 /// <param name="Hour">本地小时。</param>
 /// <param name="Counter">程序路径及收发字节。</param>
-public sealed record TrafficHour(DateOnly Date, int Hour, ProcessTrafficCounter Counter);
+public sealed record TrafficHour(DateOnly Date, int Hour, ProcessTrafficCounter Counter)
+{
+    #region Prop
+    /// <summary>旧版条目默认为进程收发，诊断数据不参与软件路径归组。</summary>
+    public TrafficKind Kind { get; init; }
+    #endregion
+}
+
+/// <summary>小时归档类别，分别记录应用、未知进程和独立的网卡对照。</summary>
+public enum TrafficKind
+{
+    /// <summary>已确认的可执行程序。</summary>
+    Process,
+
+    /// <summary>无法确认可执行文件的收发事件。</summary>
+    Unattributed,
+
+    /// <summary>物理网卡的收发字节增量。</summary>
+    Physical,
+
+    /// <summary>虚拟网卡的收发字节增量。</summary>
+    Virtual,
+
+    /// <summary>接收字段为新增丢事件数，发送字段为采样缺口次数。</summary>
+    Loss,
+
+    /// <summary>接收字段为采样次数，发送字段为有效采样毫秒数。</summary>
+    Samples,
+
+    /// <summary>已识别代理内核在本机回环上的一端。</summary>
+    ProxyLoopback,
+
+    /// <summary>按快照边界统计的原始应用与未归属增量，仅用于和网卡对照。</summary>
+    ProcessSample,
+}
+
+/// <summary>仅单列专用代理内核，保留应用和代理管理界面的独立流量。</summary>
+public static class ProxyTraffic
+{
+    #region Field
+    /// <summary>按完整文件名匹配，不使用产品名称或路径子串。</summary>
+    private static readonly HashSet<string> engines = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "verge-mihomo.exe",
+        "verge-mihomo-alpha.exe",
+        "mihomo.exe",
+        "clash.exe",
+        "clash-meta.exe",
+        "clash-windows-amd64.exe",
+        "sing-box.exe",
+        "xray.exe",
+        "v2ray.exe",
+        "tailscaled.exe",
+    };
+    #endregion
+
+    #region 代理识别
+    /// <summary>判断组件是否属于单独展示的代理内核。</summary>
+    /// <param name="path">进程路径或历史组件文件名。</param>
+    /// <returns>是否从原始应用排行中排除。</returns>
+    public static bool IsEngine(string path) => engines.Contains(Path.GetFileName(path));
+    #endregion
+}
 
 /// <summary>
 /// 一款软件及其组件在本次监测中的当日累计和每秒速率
@@ -125,10 +187,9 @@ public sealed class SoftwareTrafficAggregator
             && seconds > 0
             && seconds <= (sample.Hours == null ? 10 : 90)
             && sample.EventsLost == lost;
-        var counters = sample.Counters.ToDictionary(
-            x => Policy.Normalize(x.Path),
-            StringComparer.OrdinalIgnoreCase
-        );
+        var counters = sample
+            .Counters.Where(x => !ProxyTraffic.IsEngine(x.Path))
+            .ToDictionary(x => Policy.Normalize(x.Path), StringComparer.OrdinalIgnoreCase);
         var apps = known
             .SelectMany(x => x.Components)
             .Concat(

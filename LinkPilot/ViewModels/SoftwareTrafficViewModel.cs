@@ -141,9 +141,29 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     private readonly Func<IReadOnlyList<SoftwareGroup>> groups;
 
     /// <summary>
-    /// 每分钟刷新软件累计和区间平均速率
+    /// 每秒刷新整机累计，每分钟提交完整采样
     /// </summary>
-    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>
+    /// 最近已导入归档的会话计数，用于扣除预览中已入账的部分。
+    /// </summary>
+    private ProcessTrafficSnapshot? baseline;
+
+    /// <summary>
+    /// 缓存最近归档的日合计，避免每秒重新遍历全部小时条目。
+    /// </summary>
+    private TrafficBalance? savedBalance;
+
+    /// <summary>
+    /// 下一次完整采样的单调时刻，不受系统时间调整影响。
+    /// </summary>
+    private long nextArchive;
+
+    /// <summary>
+    /// 冒烟检查需要每秒刷新软件明细。
+    /// </summary>
+    private bool smokeMode;
 
     /// <summary>
     /// 对完整进程快照累计并计算软件速率
@@ -398,9 +418,24 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
     public ICommand Stop { get; }
 
     /// <summary>
-    /// 最近快照中未归属流量的格式化数量
+    /// 当日已归档的未归属流量
     /// </summary>
     public string Unattributed => unattributed;
+
+    /// <summary>当日应用与未归属流量合计，不含另列的代理内核。</summary>
+    public string MachineTotal { get; private set; } = "—";
+
+    /// <summary>列出同一份归档的三个组成部分。</summary>
+    public string Breakdown { get; private set; } = "暂无今日采集记录";
+
+    /// <summary>网卡增量及缺口，仅用于同期对照。</summary>
+    public string Reference { get; private set; } = "暂无同期网卡对照";
+
+    /// <summary>按采样小时对照进程、物理及虚拟网卡。</summary>
+    public string[] HourlyComparison { get; private set; } = [];
+
+    /// <summary>代理内核的单列流量。</summary>
+    public string ProxyBytes { get; private set; } = "—";
 
     #endregion
     #region Ctor
@@ -473,8 +508,78 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         if (history == null)
             return;
         UpdateRows(history.Totals(date, []));
+        RefreshBalance(date);
         NotifyEmptyState();
         Updated?.Invoke();
+    }
+
+    /// <summary>启动、跨日和每次采样均从同一日归档恢复统计。</summary>
+    /// <param name="date">归档本地日期。</param>
+    private void RefreshBalance(DateOnly date)
+    {
+        var day = history?.Days.GetValueOrDefault(date);
+        var balance = day == null ? null : new TrafficBalance(day);
+        savedBalance = balance;
+        HourlyComparison = day == null ? [] : TrafficBalance.CompareHours(day);
+        MachineTotal = balance == null ? "—" : TrafficViewModel.FormatBytes(balance.Total);
+        ProxyBytes = balance == null ? "—" : TrafficViewModel.FormatBytes(balance.Proxy);
+        Breakdown = balance?.Breakdown ?? "暂无今日采集记录";
+        Reference = balance?.Reference ?? "暂无同期网卡对照";
+        unattributed =
+            balance?.Measured == true ? TrafficViewModel.FormatBytes(balance.Unknown) : "—";
+        eventsLost = balance?.Measured == true ? balance.Lost.ToString("N0") : "—";
+        foreach (
+            var prop in new[]
+            {
+                nameof(HourlyComparison),
+                nameof(MachineTotal),
+                nameof(ProxyBytes),
+                nameof(Breakdown),
+                nameof(Reference),
+                nameof(Unattributed),
+                nameof(EventsLost),
+            }
+        )
+            Notify(prop);
+    }
+
+    /// <summary>
+    /// 用归档累计加上当前会话尚未提交的增量，同一快照重复读取不会重复计数。
+    /// </summary>
+    /// <param name="snapshot">当前秒的只读快照。</param>
+    /// <returns>会话和日期连续时更新成功，否则必须重新同步归档。</returns>
+    private bool ShowPreview(ProcessTrafficSnapshot snapshot)
+    {
+        if (
+            baseline == null
+            || baseline.SessionName != snapshot.SessionName
+            || baseline.LocalTime.Date != snapshot.LocalTime.Date
+            || snapshot.ElapsedSeconds < baseline.ElapsedSeconds
+        )
+            return false;
+        var saved = savedBalance;
+        static long Bytes(ProcessTrafficSnapshot sample, bool proxy) =>
+            sample
+                .Counters.Where(x => ProxyTraffic.IsEngine(x.Path) == proxy)
+                .Sum(x => x.Received + x.Sent);
+        var assigned =
+            (saved?.Assigned ?? 0) + Math.Max(0, Bytes(snapshot, false) - Bytes(baseline, false));
+        var unknown =
+            (saved?.Unknown ?? 0)
+            + Math.Max(0, snapshot.UnattributedBytes - baseline.UnattributedBytes);
+        var proxy =
+            (saved?.Proxy ?? 0) + Math.Max(0, Bytes(snapshot, true) - Bytes(baseline, true));
+        MachineTotal = TrafficViewModel.FormatBytes(assigned + unknown);
+        unattributed = TrafficViewModel.FormatBytes(unknown);
+        ProxyBytes = TrafficViewModel.FormatBytes(proxy);
+        Breakdown =
+            $"已归属 {TrafficViewModel.FormatBytes(assigned)} · 未归属 {unattributed} · 代理内核另计 {ProxyBytes}"
+            + (saved?.Legacy == true ? " · 旧档缺少未归属记录" : "");
+        Notify(nameof(MachineTotal));
+        Notify(nameof(Unattributed));
+        Notify(nameof(ProxyBytes));
+        Notify(nameof(Breakdown));
+        return true;
     }
 
     /// <summary>按软件标识复用界面行，保留已退出程序的今日累计。</summary>
@@ -501,14 +606,14 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
             return;
         service = !smoke && TrafficServiceClient.Installed;
         drained = false;
-        timer.Interval = smoke ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(1);
+        baseline = null;
+        smokeMode = smoke;
         hasStarted = true;
         hasSample = false;
         failed = false;
         failedAfterSample = false;
         hasLostEvents = false;
-        unattributed = "—";
-        eventsLost = "—";
+
         aggregator = new();
 
         channel = new();
@@ -580,6 +685,25 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
         CommandManager.InvalidateRequerySuggested();
         try
         {
+            var resync = baseline != null && baseline.LocalTime.Date != DateTime.Now.Date;
+            if (
+                !resync
+                && !start
+                && !final
+                && !smokeMode
+                && baseline != null
+                && Environment.TickCount64 < nextArchive
+            )
+            {
+                var live = service
+                    ? await TrafficServiceClient.RequestAsync("live")
+                    : await active.ReadAsync(preview: true);
+                if (disposed || !ReferenceEquals(active, channel))
+                    return;
+                if (live.Message == "live" && ShowPreview(live))
+                    return;
+                resync = true;
+            }
             var snapshot = service
                 ? await TrafficServiceClient.RequestAsync(
                     final
@@ -590,7 +714,9 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
                             ? attach
                                 ? "attach"
                                 : "start"
-                            : "read"
+                            : resync
+                                ? "attach"
+                                : "read"
                 )
                 : await active.ReadAsync(start, final);
             if (disposed || !ReferenceEquals(active, channel))
@@ -605,7 +731,11 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
                 drained = true;
             var date = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
             UpdateRows(history?.Totals(date, readings) ?? readings);
+            baseline = snapshot;
+            nextArchive = 0;
             history?.Commit();
+            nextArchive = Environment.TickCount64 + 60000;
+            RefreshBalance(date);
             Sampled?.Invoke(snapshot, Readings);
             if (snapshot.Message == "paused")
             {
@@ -615,16 +745,15 @@ public sealed class SoftwareTrafficViewModel : Observable, IDisposable
             failed = false;
             hasSample = true;
             hasLostEvents = snapshot.EventsLost != 0;
-            unattributed = TrafficViewModel.FormatBytes(snapshot.UnattributedBytes);
-            eventsLost = snapshot.EventsLost.ToString("N0");
+
             state =
                 snapshot.EventsLost == 0
                     ? service
-                        ? "后台服务监测中 · 每分钟刷新"
-                        : "本次运行监测中 · 每分钟刷新"
+                        ? "后台服务监测中 · 整机每秒刷新，明细每分钟归档"
+                        : "本次运行监测中 · 整机每秒刷新，明细每分钟归档"
                     : "软件流量监测中 · 已丢失事件，统计不完整";
             coverage =
-                $"{snapshot.LocalTime:yyyy-MM-dd HH:mm:ss} · {Readings.Count(x => x.Received + x.Sent > 0)} / {Readings.Count} 款有流量 · 上传 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Sent))} / 下载 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Received))} · 未归属 {TrafficViewModel.FormatBytes(snapshot.UnattributedBytes)} · 丢失 {snapshot.EventsLost} 个事件";
+                $"{snapshot.LocalTime:yyyy-MM-dd HH:mm:ss} · {Readings.Count(x => x.Received + x.Sent > 0)} / {Readings.Count} 款有流量 · 上传 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Sent))} / 下载 {TrafficViewModel.FormatBytes(Readings.Sum(x => x.Received))} · 未归属 {Unattributed} · 丢失 {EventsLost} 个事件";
             Publish();
             Updated?.Invoke();
         }

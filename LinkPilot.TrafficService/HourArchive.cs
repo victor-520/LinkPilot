@@ -13,7 +13,7 @@ internal sealed class HourArchive
     /// <summary>本地日期内按小时及路径聚合的累计值。</summary>
     private readonly Dictionary<
         DateOnly,
-        Dictionary<(int Hour, string Path), ProcessTrafficCounter>
+        Dictionary<(int Hour, string Path, TrafficKind Kind), ProcessTrafficCounter>
     > days = [];
 
     /// <summary>尚未成功替换文件的日期。</summary>
@@ -45,7 +45,7 @@ internal sealed class HourArchive
             JsonSerializer.Deserialize<TrafficHour[]>(File.ReadAllBytes(path))
             ?? throw new InvalidDataException(path);
         days[date] = items.ToDictionary(
-            x => (x.Hour, x.Counter.Path.ToUpperInvariant()),
+            x => (x.Hour, x.Counter.Path.ToUpperInvariant(), x.Kind),
             x => x.Counter
         );
     }
@@ -72,7 +72,7 @@ internal sealed class HourArchive
                     days[item.Date] = day = [];
             }
             var part = item.Counter;
-            var key = (item.Hour, part.Path.ToUpperInvariant());
+            var key = (item.Hour, part.Path.ToUpperInvariant(), item.Kind);
             day.TryGetValue(key, out var old);
             day[key] = new(
                 part.Path,
@@ -87,7 +87,7 @@ internal sealed class HourArchive
     /// <param name="date">本地日期。</param>
     /// <returns>可序列化的小时记录。</returns>
     private IEnumerable<TrafficHour> Entries(DateOnly date) =>
-        days[date].Select(x => new TrafficHour(date, x.Key.Hour, x.Value));
+        days[date].Select(x => new TrafficHour(date, x.Key.Hour, x.Value) { Kind = x.Key.Kind });
 
     /// <summary>落盘成功后再移除待写标记。</summary>
     internal void Save()

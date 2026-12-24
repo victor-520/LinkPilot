@@ -41,7 +41,7 @@ internal static class FloatingWindowChecks
         );
         Require(
             ReferenceEquals(floating!.DataContext, vm.TrafficStatistics),
-            "悬浮窗共享整机速率和今日软件累计"
+            "悬浮窗共享整机速率和今日整机进程累计"
         );
         Require(
             floating.Topmost && !floating.ShowInTaskbar && !floating.ShowActivated,
@@ -66,7 +66,7 @@ internal static class FloatingWindowChecks
             {
                 ("UploadValue", vm.TrafficStatistics.Traffic.Upload),
                 ("DownloadValue", vm.TrafficStatistics.Traffic.Download),
-                ("TotalValue", vm.TrafficStatistics.Analytics.TodayTotal),
+                ("TotalValue", vm.TrafficStatistics.SoftwareTraffic.MachineTotal),
             }
         )
         {

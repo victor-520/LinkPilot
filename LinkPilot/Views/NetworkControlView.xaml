@@ -89,7 +89,7 @@
                     x:Name="SummaryTraffic"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
-                    ToolTip="当前网卡范围的今日累计，不含退出期间及采样缺口">
+                    ToolTip="{Binding SoftwareTraffic.Breakdown}">
                     <TextBlock
                         Margin="0,0,10,0"
                         FontSize="20"
@@ -98,21 +98,21 @@
                     <TextBlock
                         VerticalAlignment="Center"
                         Foreground="#9CAEC5"
-                        Text="整机采集" />
+                        Text="整机进程" />
                     <TextBlock
                         x:Name="SummaryTrafficValue"
                         Margin="10,0,12,0"
                         FontSize="20"
                         FontWeight="SemiBold"
-                        Text="{Binding Traffic.Total}" />
+                        Text="{Binding SoftwareTraffic.MachineTotal}" />
                 </StackPanel>
                 <TextBlock
                     x:Name="SummaryScope"
                     VerticalAlignment="Center"
                     Foreground="#9CAEC5"
-                    Text="{Binding Traffic.Selected.Name, StringFormat=今日累计：{0}}"
+                    Text="{Binding SoftwareTraffic.Unattributed, StringFormat=未归属：{0}}"
                     TextWrapping="Wrap"
-                    ToolTip="{Binding Traffic.Coverage}" />
+                    ToolTip="{Binding SoftwareTraffic.Reference}" />
                 <Button
                     x:Name="SummaryDetails"
                     Width="128"
@@ -148,19 +148,19 @@
                                             <TextBlock.Text>
                                                 <Binding
                                                     Mode="OneWay"
-                                                    Path="Traffic.Total"
-                                                    StringFormat="整机采集：{0}" />
+                                                    Path="SoftwareTraffic.MachineTotal"
+                                                    StringFormat="整机进程：{0}" />
                                             </TextBlock.Text>
                                         </TextBlock>
                                         <TextBlock
                                             Margin="0,8,0,0"
-                                            Text="{Binding Traffic.Selected.Name}"
+                                            Text="{Binding SoftwareTraffic.Breakdown}"
                                             TextWrapping="Wrap" />
                                         <TextBlock
                                             Margin="0,6,0,0"
                                             FontSize="12"
                                             Foreground="#9CAEC5"
-                                            Text="今日累计 / 当前范围" />
+                                            Text="已归属 + 未归属" />
                                     </StackPanel>
                                 </MenuItem.Header>
                             </MenuItem>

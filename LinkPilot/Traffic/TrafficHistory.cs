@@ -80,6 +80,17 @@ internal sealed class TrafficHistory
                 var day = JsonSerializer.Deserialize<Day>(File.ReadAllBytes(file));
                 if (
                     day?.Entries == null
+                    || day.Diagnostics == null
+                    || day.Diagnostics.Any(h =>
+                        h.Key is < 0 or > 23
+                        || h.Value == null
+                        || h.Value.Any(k =>
+                            !Enum.IsDefined(k.Key)
+                            || k.Value == null
+                            || k.Value.Received < 0
+                            || k.Value.Sent < 0
+                        )
+                    )
                     || day.Imported == null
                     || day.Imported.Values.Any(v => v == null || v.Received < 0 || v.Sent < 0)
                     || day.Entries.Any(x =>
@@ -96,6 +107,8 @@ internal sealed class TrafficHistory
                     || day.Entries.Sum(x => (decimal)x.Down + x.Up) > long.MaxValue / 32
                 )
                     throw new InvalidDataException();
+                if (day.Entries.Count > 0 && day.Diagnostics.Count == 0)
+                    day.Legacy = true;
                 Days[date] = day;
             }
             catch (Exception)
@@ -130,7 +143,11 @@ internal sealed class TrafficHistory
     private static string ImportKey(TrafficHour item) =>
         item.Hour.ToString(System.Globalization.CultureInfo.InvariantCulture)
         + "|"
-        + item.Counter.Path.ToUpperInvariant();
+        + (
+            item.Kind == TrafficKind.Process
+                ? item.Counter.Path.ToUpperInvariant()
+                : "@" + item.Kind
+        );
 
     /// <summary>从后台累计中扣除已导入部分，旧采集通道直接提供增量。</summary>
     /// <param name="snapshot">包含事件小时的采集快照。</param>
@@ -146,7 +163,10 @@ internal sealed class TrafficHistory
                 || item.Counter.Sent > cursor.Sent
             )
             .ToArray();
-        var paths = hours.Select(x => x.Counter.Path).Distinct(StringComparer.OrdinalIgnoreCase);
+        var paths = hours
+            .Where(x => x.Kind == TrafficKind.Process)
+            .Select(x => x.Counter.Path)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
         var apps = paths.Select(path => new DiscoveredApp(
             path,
             Path.GetFileNameWithoutExtension(path),
@@ -158,7 +178,10 @@ internal sealed class TrafficHistory
             .SelectMany(g => g.Components.Select(c => (c.Path, Group: g)))
             .ToDictionary(x => x.Path, x => x.Group, StringComparer.OrdinalIgnoreCase);
         var today = DateOnly.FromDateTime(snapshot.LocalTime.DateTime);
-        if (snapshot.EventsLost > 0)
+        if (
+            snapshot.EventsLost > 0
+            && !(snapshot.Hours?.Any(x => x.Kind == TrafficKind.Samples) ?? false)
+        )
         {
             if (!Days.TryGetValue(today, out var current))
                 Days[today] = current = new();
@@ -184,6 +207,23 @@ internal sealed class TrafficHistory
                 var up = Math.Max(0, part.Sent - (old?.Sent ?? 0));
                 if (down == 0 && up == 0)
                     continue;
+                if (item.Kind != TrafficKind.Process)
+                {
+                    if (!day.Diagnostics.TryGetValue(item.Hour, out var bucket))
+                        day.Diagnostics[item.Hour] = bucket = [];
+                    bucket.TryGetValue(item.Kind, out var existing);
+                    bucket[item.Kind] = new(
+                        "",
+                        (existing?.Received ?? 0) + down,
+                        (existing?.Sent ?? 0) + up
+                    );
+                    if (item.Kind == TrafficKind.Loss && down > 0)
+                        day.Incomplete = true;
+                    if (snapshot.Archived)
+                        day.Imported[key] = part;
+                    dirty.Add(batch.Key);
+                    continue;
+                }
                 var group = owners[part.Path];
                 var component = Path.GetFileName(part.Path);
                 var id = (group.Id, item.Hour, component);
@@ -216,7 +256,9 @@ internal sealed class TrafficHistory
             StringComparer.OrdinalIgnoreCase
         );
         if (Days.TryGetValue(date, out var day))
-            foreach (var group in day.Entries.GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase))
+            foreach (
+                var group in day.Applications.GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase)
+            )
             {
                 if (!rows.TryGetValue(group.Key, out var row))
                     row = new(
@@ -361,6 +403,19 @@ internal sealed class TrafficHistory
         /// 当日按软件、组件名称和小时累计的流量条目
         /// </summary>
         public List<Entry> Entries { get; set; } = [];
+
+        /// <summary>历史条目缺少未归属和网卡对照时明确标记，不以零冒充完整数据。</summary>
+        public bool Legacy { get; set; }
+
+        /// <summary>按本地小时记录未归属、网卡参考和采集完整性。</summary>
+        public Dictionary<
+            int,
+            Dictionary<TrafficKind, ProcessTrafficCounter>
+        > Diagnostics { get; set; } = [];
+
+        /// <summary>只对展示和汇总排除已知代理内核，保留原始条目。</summary>
+        internal IEnumerable<Entry> Applications =>
+            Entries.Where(e => !ProxyTraffic.IsEngine(e.Component));
 
         /// <summary>服务按小时和路径累计的上次导入位置，旧文件默认为空。</summary>
         public Dictionary<string, ProcessTrafficCounter> Imported { get; set; } = [];

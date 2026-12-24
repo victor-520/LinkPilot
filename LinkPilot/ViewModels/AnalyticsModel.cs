@@ -343,22 +343,27 @@ public sealed class AnalyticsModel : Observable, IDisposable
         };
         var end = period == 1 ? start : today;
         var days = history.Days.Where(x => x.Key >= start && x.Key <= end).ToArray();
-        var items = days.SelectMany(d => d.Value.Entries.Select(e => (Date: d.Key, Item: e)))
+        var items = days.SelectMany(d => d.Value.Applications.Select(e => (Date: d.Key, Item: e)))
             .ToArray();
         var total = items.Sum(x => x.Item.Down + x.Item.Up);
+        var balance = new TrafficBalance(days.Select(x => x.Value).ToArray());
         Summary =
             days.Length == 0
                 ? "此时段暂无监测记录"
-                : $"已归属 {FormatBytes(total)} · {days.Length} 天有记录";
+                : $"已归属 {FormatBytes(total)} · 整机进程 {FormatBytes(balance.Total)} · {days.Length} 天有记录";
         Notice =
-            history.Warning.Length > 0 ? history.Warning
-            : days.Any(x => x.Value.Incomplete) ? "存在丢失事件，统计不完整"
-            : "仅含监测期间已归属流量，代理可能重复计入";
+            history.Warning.Length > 0
+                ? history.Warning
+                : (days.Any(x => x.Value.Incomplete) ? "存在丢事件 · " : "")
+                    + balance.Breakdown
+                    + " · "
+                    + balance.Reference;
         var current = history.Days.GetValueOrDefault(today);
-        TodayTotal = current == null ? "—" : FormatBytes(current.Entries.Sum(x => x.Down + x.Up));
+        TodayTotal =
+            current == null ? "—" : FormatBytes(current.Applications.Sum(x => x.Down + x.Up));
         var top =
             current
-                ?.Entries.GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+                ?.Applications.GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new UsageRow(g.Key)
                 {
                     Icon = icons.GetValueOrDefault(g.Key),

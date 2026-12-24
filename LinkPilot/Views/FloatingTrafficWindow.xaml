@@ -153,14 +153,14 @@
                 Grid.Column="8"
                 Width="12"
                 Height="12"
-                AutomationProperties.Name="今日软件累计消耗"
+                AutomationProperties.Name="今日整机进程流量"
                 Data="M 2,4 C 2,0 16,0 16,4 C 16,8 2,8 2,4 L 2,14 C 2,18 16,18 16,14 L 16,4 M 2,9 C 2,13 16,13 16,9"
                 Stretch="Uniform"
                 Stroke="#CFBAFF"
                 StrokeLineJoin="Round"
                 StrokeThickness="1.3">
                 <Path.ToolTip>
-                    <ToolTip Content="今日软件累计消耗 · 下载和上传合计" Style="{StaticResource FloatingTip}" />
+                    <ToolTip Content="今日整机进程流量 · 已归属 + 未归属" Style="{StaticResource FloatingTip}" />
                 </Path.ToolTip>
             </Path>
             <Viewbox
@@ -170,11 +170,11 @@
                 StretchDirection="DownOnly">
                 <TextBlock
                     x:Name="TotalValue"
-                    AutomationProperties.Name="今日软件累计消耗"
+                    AutomationProperties.Name="今日整机进程流量"
                     FontWeight="SemiBold"
-                    Text="{Binding Analytics.TodayTotal, Mode=OneWay}">
+                    Text="{Binding SoftwareTraffic.MachineTotal, Mode=OneWay}">
                     <TextBlock.ToolTip>
-                        <ToolTip Content="今日软件累计消耗 · 下载和上传合计" Style="{StaticResource FloatingTip}" />
+                        <ToolTip Content="今日整机进程流量 · 已归属 + 未归属" Style="{StaticResource FloatingTip}" />
                     </TextBlock.ToolTip>
                 </TextBlock>
             </Viewbox>

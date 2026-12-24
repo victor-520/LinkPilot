@@ -107,10 +107,14 @@ public sealed class ProcessTrafficChannel : IDisposable
                 var request = await read.ReadLineAsync();
                 if (request == null || request == "stop")
                     break;
-                if (request is not ("snapshot" or "finish"))
+                if (request is not ("snapshot" or "finish" or "live"))
                     throw new InvalidDataException("无效流量监测请求。");
                 await write.WriteLineAsync(
-                    JsonSerializer.Serialize(collector.Capture(request == "finish"))
+                    JsonSerializer.Serialize(
+                        request == "live"
+                            ? collector.Preview()
+                            : collector.Capture(request == "finish")
+                    )
                 );
                 if (request == "finish")
                     break;
@@ -150,8 +154,13 @@ public sealed class ProcessTrafficChannel : IDisposable
     /// </summary>
     /// <param name="start">是否允许创建管理员采集进程</param>
     /// <param name="final">是否请求停止并取回最后一批事件。</param>
+    /// <param name="preview">只读会话累计，不移交小时增量。</param>
     /// <returns>真实软件路径累计和采集完整性状态</returns>
-    public async Task<ProcessTrafficSnapshot> ReadAsync(bool start = false, bool final = false)
+    public async Task<ProcessTrafficSnapshot> ReadAsync(
+        bool start = false,
+        bool final = false,
+        bool preview = false
+    )
     {
         await gate.WaitAsync(stopping.Token);
         try
@@ -195,7 +204,14 @@ public sealed class ProcessTrafficChannel : IDisposable
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(final ? 45 : 10));
-            await writer!.WriteLineAsync((final ? "finish" : "snapshot").AsMemory(), timeout.Token);
+            await writer!.WriteLineAsync(
+                (
+                    final ? "finish"
+                    : preview ? "live"
+                    : "snapshot"
+                ).AsMemory(),
+                timeout.Token
+            );
             var line =
                 await reader!.ReadLineAsync(timeout.Token)
                 ?? throw new IOException("流量采集进程已断开。");

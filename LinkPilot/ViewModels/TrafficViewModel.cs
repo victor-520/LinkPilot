@@ -7,7 +7,7 @@ using LinkPilot.Core;
 namespace LinkPilot;
 
 /// <summary>
-/// 可选择的网卡范围；空标识表示汇总全部已连接的非回环网卡
+/// 可选择的网卡范围；物理与虚拟网卡分别汇总，其他标识对应单一接口
 /// </summary>
 /// <param name="Id">网卡标识；空字符串表示汇总范围</param>
 /// <param name="Name">选择列表中的显示名称</param>
@@ -99,7 +99,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// 当日累计统计日期、范围和采样缺口数量
     /// </summary>
     public string Coverage =>
-        $"{DateTime.Now:yyyy-MM-dd} · 今日累计 / 当前范围 · {reading.Gaps} 个采样缺口";
+        $"{DateTime.Now:yyyy-MM-dd} · 今日网卡原始累计 / 当前范围 · {reading.Gaps} 个采样缺口";
 
     /// <summary>
     /// 当前下载速率；无可用速率时显示占位符
@@ -108,9 +108,10 @@ public sealed class TrafficViewModel : Observable, IDisposable
         available && reading.HasRate ? FormatBytes(reading.Download) + "/s" : "—";
 
     /// <summary>
-    /// 已发现的网卡选择项，包含汇总全部网卡的选项
+    /// 默认汇总物理网卡，虚拟网卡单列，未知类型保留单网卡入口
     /// </summary>
-    public ObservableCollection<NetworkChoice> Interfaces { get; } = [new("", "全部已连接网卡")];
+    public ObservableCollection<NetworkChoice> Interfaces { get; } =
+    [new("physical", "全部物理网卡"), new("virtual", "全部虚拟网卡")];
 
     /// <summary>
     /// 当前范围内当日接收字节数的格式化文本
@@ -193,10 +194,15 @@ public sealed class TrafficViewModel : Observable, IDisposable
             history = new(root, recovery: true);
         }
         selected = history.Selected;
-        if (selected.Id.Length != 0)
+        if (selected.Id.Length == 0)
+        {
+            selected = Interfaces[0];
+            history.Select(selected, DateOnly.FromDateTime(DateTime.Now));
+        }
+        else if (!Interfaces.Any(x => x.Id == selected.Id))
             Interfaces.Add(selected);
         else
-            selected = Interfaces[0];
+            selected = Interfaces.First(x => x.Id == selected.Id);
         reading = history.Restored;
         timer.Tick += OnTick;
         timer.Start();
@@ -215,6 +221,18 @@ public sealed class TrafficViewModel : Observable, IDisposable
 
     #endregion
     #region 流量采样
+    /// <summary>物理和虚拟汇总互斥，未识别驱动只计入显式选择的单接口。</summary>
+    /// <param name="counter">当前网卡的系统计数。</param>
+    /// <param name="scope">选中的统计范围。</param>
+    /// <returns>网卡是否属于当前范围。</returns>
+    private static bool Includes(NetworkCounter counter, string scope) =>
+        scope switch
+        {
+            "physical" => counter.Physical == true,
+            "virtual" => counter.Physical == false,
+            _ => counter.Id == scope,
+        };
+
     /// <summary>退出前读取最后一份网卡计数并等待写入完成，失败交由退出入口提示。</summary>
     internal void CommitForExit()
     {
@@ -223,9 +241,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
         try
         {
             var sample = NetworkTrafficSampler.Capture(clock);
-            var counters = sample
-                .Counters.Where(x => Selected.Id.Length == 0 || x.Id == Selected.Id)
-                .ToArray();
+            var counters = sample.Counters.Where(x => Includes(x, Selected.Id)).ToArray();
             reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
         }
         finally
@@ -299,9 +315,22 @@ public sealed class TrafficViewModel : Observable, IDisposable
             foreach (var counter in sample.Counters)
             {
                 if (!Interfaces.Any(x => x.Id == counter.Id))
-                    Interfaces.Add(new(counter.Id, counter.Name));
+                    Interfaces.Add(
+                        new(
+                            counter.Id,
+                            counter.Name
+                                + (
+                                    counter.Physical switch
+                                    {
+                                        true => "（物理）",
+                                        false => "（虚拟）",
+                                        null => "（类型未知）",
+                                    }
+                                )
+                        )
+                    );
             }
-            var counters = sample.Counters.Where(x => scope.Length == 0 || x.Id == scope).ToArray();
+            var counters = sample.Counters.Where(x => Includes(x, scope)).ToArray();
             reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
             available = counters.Length > 0;
             state =

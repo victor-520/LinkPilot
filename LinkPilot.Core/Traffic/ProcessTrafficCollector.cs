@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Microsoft.Diagnostics.Tracing.Parsers;
 using Microsoft.Diagnostics.Tracing.Session;
 
@@ -60,9 +61,12 @@ public sealed class ProcessTrafficCollector : IDisposable
 
     /// <summary>尚未移交的小时增量，跨日后仍保留前一天的尾部事件。</summary>
     private readonly Dictionary<
-        (DateOnly Date, int Hour, string Path),
+        (DateOnly Date, int Hour, string Path, TrafficKind Kind),
         ProcessTrafficCounter
     > pending = [];
+
+    /// <summary>与 ETW 快照在同一采样点读取网卡增量和丢失事件。</summary>
+    private readonly TrafficDiagnostics diagnostics = new();
 
     /// <summary>会话已停止并等待事件消费完成。</summary>
     private bool drained;
@@ -74,6 +78,7 @@ public sealed class ProcessTrafficCollector : IDisposable
     /// </summary>
     public ProcessTrafficCollector()
     {
+        diagnostics.Baseline(clock);
         session = new TraceEventSession(
             "LinkPilot-Traffic-" + Guid.NewGuid().ToString("N"),
             TraceEventSessionOptions.NoRestartOnCreate
@@ -87,14 +92,22 @@ public sealed class ProcessTrafficCollector : IDisposable
             var kernel = session.Source.Kernel;
             kernel.ProcessStart += e => Forget(e.ProcessID);
             kernel.ProcessStop += e => Forget(e.ProcessID);
-            kernel.TcpIpSend += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
-            kernel.TcpIpRecv += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
-            kernel.TcpIpSendIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
-            kernel.TcpIpRecvIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
-            kernel.UdpIpSend += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
-            kernel.UdpIpRecv += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
-            kernel.UdpIpSendIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, false);
-            kernel.UdpIpRecvIPV6 += e => Record(e.ProcessID, e.TimeStamp, e.size, true);
+            kernel.TcpIpSend += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, false, e.saddr, e.daddr);
+            kernel.TcpIpRecv += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, true, e.saddr, e.daddr);
+            kernel.TcpIpSendIPV6 += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, false, e.saddr, e.daddr);
+            kernel.TcpIpRecvIPV6 += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, true, e.saddr, e.daddr);
+            kernel.UdpIpSend += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, false, e.saddr, e.daddr);
+            kernel.UdpIpRecv += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, true, e.saddr, e.daddr);
+            kernel.UdpIpSendIPV6 += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, false, e.saddr, e.daddr);
+            kernel.UdpIpRecvIPV6 += e =>
+                Record(e.ProcessID, e.TimeStamp, e.size, true, e.saddr, e.daddr);
             processing = Task.Factory.StartNew(
                 () =>
                 {
@@ -152,6 +165,31 @@ public sealed class ProcessTrafficCollector : IDisposable
     }
 
     /// <summary>
+    /// 读取当前会话的当日计数，不取走待归档事件，也不更新网卡差分基线。
+    /// </summary>
+    /// <returns>仅用于刷新显示的累计快照。</returns>
+    public ProcessTrafficSnapshot Preview()
+    {
+        lock (gate)
+        {
+            if (failure != null || processing.IsCompleted)
+                throw new IOException("软件流量采集已停止：" + (failure ?? "事件处理线程已退出。"));
+            var now = DateTimeOffset.Now;
+            ResetDate(now.LocalDateTime);
+            return new(
+                true,
+                "live",
+                now,
+                clock.Elapsed.TotalSeconds,
+                counters.Values.ToArray(),
+                unattributed,
+                session.EventsLost,
+                session.SessionName
+            );
+        }
+    }
+
+    /// <summary>
     /// 复制当日事件累计；ETW 停止或失败时明确失败，不返回伪造零速率
     /// </summary>
     /// <param name="final">停止采集并取回尾部事件。</param>
@@ -164,14 +202,32 @@ public sealed class ProcessTrafficCollector : IDisposable
         var lost = session.EventsLost;
         if (final && !drained)
             Drain();
+        var reference = diagnostics.Capture(clock, lost);
         lock (gate)
         {
             if (failure != null || (!drained && processing.IsCompleted))
                 throw new IOException("软件流量采集已停止：" + (failure ?? "事件处理线程已退出。"));
             var now = DateTimeOffset.Now;
             ResetDate(now.LocalDateTime);
+            // 网卡计数只能按采样边界做差，单存同批进程增量以免混入旧档或跨小时重复计算。
+            var interval = pending
+                .Where(x =>
+                    x.Key.Kind == TrafficKind.Unattributed
+                    || (x.Key.Kind == TrafficKind.Process && !ProxyTraffic.IsEngine(x.Key.Path))
+                )
+                .Select(x => x.Value);
+            var aligned = new TrafficHour(
+                reference[0].Date,
+                reference[0].Hour,
+                new("", interval.Sum(x => x.Received), interval.Sum(x => x.Sent))
+            )
+            {
+                Kind = TrafficKind.ProcessSample,
+            };
             var hours = pending
-                .Select(x => new TrafficHour(x.Key.Date, x.Key.Hour, x.Value))
+                .Select(x => new TrafficHour(x.Key.Date, x.Key.Hour, x.Value) { Kind = x.Key.Kind })
+                .Append(aligned)
+                .Concat(reference)
                 .ToArray();
             pending.Clear();
             return new(
@@ -202,7 +258,14 @@ public sealed class ProcessTrafficCollector : IDisposable
     /// <summary>
     /// 将事件归入已确认路径；按事件时间保留跨小时及跨日延迟事件
     /// </summary>
-    private void Record(int pid, DateTime timestamp, int size, bool received)
+    private void Record(
+        int pid,
+        DateTime timestamp,
+        int size,
+        bool received,
+        IPAddress source,
+        IPAddress destination
+    )
     {
         if (size <= 0)
             return;
@@ -211,16 +274,21 @@ public sealed class ProcessTrafficCollector : IDisposable
         {
             ResetDate(DateTime.Now);
             var eventDate = DateOnly.FromDateTime(timestamp);
-            if (path != null)
-            {
-                var key = (eventDate, timestamp.Hour, path);
-                pending.TryGetValue(key, out var prior);
-                pending[key] = new(
-                    path,
-                    (prior?.Received ?? 0) + (received ? size : 0),
-                    (prior?.Sent ?? 0) + (received ? 0 : size)
-                );
-            }
+            var kind =
+                path == null ? TrafficKind.Unattributed
+                : IPAddress.IsLoopback(source)
+                && IPAddress.IsLoopback(destination)
+                && ProxyTraffic.IsEngine(path)
+                    ? TrafficKind.ProxyLoopback
+                : TrafficKind.Process;
+            var identity = kind == TrafficKind.Process ? path! : string.Empty;
+            var key = (eventDate, timestamp.Hour, identity, kind);
+            pending.TryGetValue(key, out var prior);
+            pending[key] = new(
+                identity,
+                (prior?.Received ?? 0) + (received ? size : 0),
+                (prior?.Sent ?? 0) + (received ? 0 : size)
+            );
             if (eventDate != date)
                 return;
             if (path == null)
