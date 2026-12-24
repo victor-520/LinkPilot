@@ -9,12 +9,12 @@ namespace LinkPilot;
 /// <summary>
 /// 可选择的网卡范围；物理与虚拟网卡分别汇总，其他标识对应单一接口
 /// </summary>
-/// <param name="Id">网卡标识；空字符串表示汇总范围</param>
+/// <param name="Id">网卡标识；physical 和 virtual 分别表示物理和虚拟汇总</param>
 /// <param name="Name">选择列表中的显示名称</param>
 public sealed record NetworkChoice(string Id, string Name);
 
 /// <summary>
-/// 独立于网络控制会话的整机统计，后台读取、UI 线程发布，切换范围恢复各自的今日累计
+/// 独立于网络控制会话的整机统计，后台读取、UI 线程发布，切换时仅更新显示
 /// </summary>
 public sealed class TrafficViewModel : Observable, IDisposable
 {
@@ -37,7 +37,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// <summary>下次按分钟归档的单调时刻。</summary>
     private TimeSpan nextSave = TimeSpan.FromMinutes(1);
 
-    /// <summary>切换范围后丢弃尚未发布的旧样本。</summary>
+    /// <summary>退出归档后丢弃尚未发布的旧样本。</summary>
     private int generation;
 
     /// <summary>读取异常时保护原存档，并显示原因。</summary>
@@ -49,9 +49,9 @@ public sealed class TrafficViewModel : Observable, IDisposable
     private TrafficReading reading = new(0, 0, 0, 0, false, 0);
 
     /// <summary>
-    /// 当前范围是否有可读取的网卡计数
+    /// 最近一次成功采样的全部网卡，用于切换显示
     /// </summary>
-    private bool available;
+    private IReadOnlyList<NetworkCounter> counters = [];
 
     /// <summary>
     /// 视图模型是否已释放，释放后丢弃后台采样结果
@@ -86,9 +86,9 @@ public sealed class TrafficViewModel : Observable, IDisposable
     #endregion
     #region Prop
     /// <summary>
-    /// 当前范围的原始累计值和速率结果，供分析视图读取
+    /// 当前查看范围的最近 60 个速率样本
     /// </summary>
-    internal TrafficReading Latest => reading;
+    internal IEnumerable<(double Down, double Up)> Rates => history.Rates;
 
     /// <summary>
     /// 当前范围内成功读取的网卡名称
@@ -104,8 +104,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// <summary>
     /// 当前下载速率；无可用速率时显示占位符
     /// </summary>
-    public string Download =>
-        available && reading.HasRate ? FormatBytes(reading.Download) + "/s" : "—";
+    public string Download => reading.HasRate ? FormatBytes(reading.Download) + "/s" : "—";
 
     /// <summary>
     /// 默认汇总物理网卡，虚拟网卡单列，未知类型保留单网卡入口
@@ -119,7 +118,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     public string Received => FormatBytes(reading.Received);
 
     /// <summary>
-    /// 获取或设置当前统计范围；切换后恢复该范围的今日累计
+    /// 切换查看范围并立即显示最近一次采样结果
     /// </summary>
     public NetworkChoice Selected
     {
@@ -129,13 +128,8 @@ public sealed class TrafficViewModel : Observable, IDisposable
             if (value == null || selected == value)
                 return;
             selected = value;
-            generation++;
-            history.Select(value, DateOnly.FromDateTime(DateTime.Now));
-            reading = history.Restored;
-            available = false;
-            state = "范围已切换，已恢复今日累计，等待新基线";
-            adapters = "等待当前范围采样";
-            updated = "—";
+            history.Select(value);
+            RefreshDisplay();
             Notify();
             Publish();
         }
@@ -169,7 +163,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
     /// <summary>
     /// 当前上传速率；无可用速率时显示占位符
     /// </summary>
-    public string Upload => available && reading.HasRate ? FormatBytes(reading.Upload) + "/s" : "—";
+    public string Upload => reading.HasRate ? FormatBytes(reading.Upload) + "/s" : "—";
 
     #endregion
     #region Ctor
@@ -197,13 +191,13 @@ public sealed class TrafficViewModel : Observable, IDisposable
         if (selected.Id.Length == 0)
         {
             selected = Interfaces[0];
-            history.Select(selected, DateOnly.FromDateTime(DateTime.Now));
+            history.Select(selected);
         }
         else if (!Interfaces.Any(x => x.Id == selected.Id))
             Interfaces.Add(selected);
         else
             selected = Interfaces.First(x => x.Id == selected.Id);
-        reading = history.Restored;
+        reading = history.Current;
         timer.Tick += OnTick;
         timer.Start();
         _ = SampleAsync();
@@ -241,8 +235,7 @@ public sealed class TrafficViewModel : Observable, IDisposable
         try
         {
             var sample = NetworkTrafficSampler.Capture(clock);
-            var counters = sample.Counters.Where(x => Includes(x, Selected.Id)).ToArray();
-            reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
+            history.Update(sample.Counters, sample.LocalTime, sample.Elapsed);
         }
         finally
         {
@@ -275,6 +268,18 @@ public sealed class TrafficViewModel : Observable, IDisposable
     private async void OnTick(object? sender, EventArgs e) => await SampleAsync();
 
     /// <summary>
+    /// 从同一轮样本读取选中范围的累计、速率和网卡名称。
+    /// </summary>
+    private void RefreshDisplay()
+    {
+        reading = history.Current;
+        var names = counters.Where(x => Includes(x, Selected.Id)).Select(x => x.Name);
+        adapters = string.Join("、", names);
+        if (adapters.Length == 0)
+            adapters = "当前范围暂无可读取的网卡";
+    }
+
+    /// <summary>
     /// 同步依赖同一采样结果的显示属性
     /// </summary>
     private void Publish()
@@ -305,7 +310,6 @@ public sealed class TrafficViewModel : Observable, IDisposable
         if (sampling || disposed)
             return;
         sampling = true;
-        var scope = Selected.Id;
         var currentGeneration = generation;
         try
         {
@@ -330,19 +334,12 @@ public sealed class TrafficViewModel : Observable, IDisposable
                         )
                     );
             }
-            var counters = sample.Counters.Where(x => Includes(x, scope)).ToArray();
-            reading = history.Update(counters, sample.LocalTime, sample.Elapsed);
-            available = counters.Length > 0;
-            state =
-                !available ? "无可读取的已连接网卡"
-                : reading.HasRate ? "正在采集 · 约每秒刷新"
-                : "基线已建立，等待下个有效样本";
+            history.Update(sample.Counters, sample.LocalTime, sample.Elapsed);
+            counters = sample.Counters;
+            RefreshDisplay();
+            state = "正在采集全部网卡 · 约每秒刷新";
             if (sample.Failed > 0)
                 state += $" · {sample.Failed} 个网卡读取失败，统计可能不完整";
-            adapters =
-                counters.Length == 0
-                    ? "当前范围无连接；曾发现的网卡仍保留在选择列表"
-                    : string.Join("、", counters.Select(x => x.Name));
             updated = sample.LocalTime.ToString("HH:mm:ss", CultureInfo.CurrentCulture);
             Publish();
         }
@@ -350,8 +347,9 @@ public sealed class TrafficViewModel : Observable, IDisposable
         {
             if (disposed || currentGeneration != generation)
                 return;
-            reading = history.Update([], DateTimeOffset.Now, clock.Elapsed);
-            available = false;
+            history.Update([], DateTimeOffset.Now, clock.Elapsed);
+            counters = [];
+            RefreshDisplay();
             state = "采集失败，将自动重试：" + e.Message;
             Publish();
         }

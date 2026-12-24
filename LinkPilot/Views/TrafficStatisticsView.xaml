@@ -447,14 +447,14 @@
                                 <TextBlock
                                     Margin="0,0,15,0"
                                     VerticalAlignment="Center"
-                                    Text="统计网卡（各范围独立累计）" />
+                                    Text="查看网卡" />
                                 <ComboBox
                                     MinWidth="200"
                                     MinHeight="40"
                                     MaxWidth="500"
                                     HorizontalAlignment="Stretch"
                                     VerticalContentAlignment="Center"
-                                    AutomationProperties.Name="统计网卡"
+                                    AutomationProperties.Name="查看网卡"
                                     Background="#EAF2FD"
                                     FontSize="14"
                                     Foreground="#0B1928"
@@ -517,7 +517,7 @@
                                 Margin="0,16,0,0"
                                 Foreground="#9CAEC5"
                                 LineHeight="22"
-                                Text="默认统计物理网卡，虚拟网卡单独汇总，类型未知的网卡仅供单独选择。这里显示界面运行期间的系统网卡读数，用于对照，不计入整机进程合计。"
+                                Text="界面运行期间持续采集所有已连接的非回环网卡，切换仅影响显示。物理网卡和虚拟网卡分别汇总，类型未知的网卡仅单独显示。网卡流量仅供对照，不计入整机进程合计。"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>

@@ -11,11 +11,23 @@ internal sealed class MachineTrafficHistory
     /// <summary>独立于软件归属历史的整机快照。</summary>
     private readonly string file;
 
-    /// <summary>本次选中范围之前已累计的流量。</summary>
-    private TrafficReading carry = new(0, 0, 0, 0, false, 0);
+    /// <summary>
+    /// 各网卡与分类汇总独立维护采样基线和启动时的当日累计。
+    /// </summary>
+    private readonly Dictionary<
+        string,
+        (TrafficAccumulator Accumulator, TrafficReading Carry)
+    > scopes = [];
 
-    /// <summary>只对当前运行期间连续的网卡读数做差。</summary>
-    private TrafficAccumulator accumulator = new();
+    /// <summary>
+    /// 仅在内存中保留各范围最新读数。
+    /// </summary>
+    private readonly Dictionary<string, TrafficReading> latest = [];
+
+    /// <summary>
+    /// 每个范围独立保留最近 60 个速率样本。
+    /// </summary>
+    private readonly Dictionary<string, Queue<(double Down, double Up)>> trends = [];
 
     /// <summary>当前日期内各统计范围的累计值。</summary>
     private Snapshot snapshot;
@@ -28,8 +40,19 @@ internal sealed class MachineTrafficHistory
     /// <summary>上次使用的统计范围。</summary>
     internal NetworkChoice Selected => snapshot.Selected;
 
-    /// <summary>切换范围或重新打开时不恢复旧速率。</summary>
-    internal TrafficReading Restored => carry;
+    /// <summary>
+    /// 切换显示时优先读取最新样本，首次采样前仅恢复累计值。
+    /// </summary>
+    internal TrafficReading Current =>
+        latest.GetValueOrDefault(Selected.Id)
+        ?? snapshot.Totals.GetValueOrDefault(Selected.Id)
+        ?? new(0, 0, 0, 0, false, 0);
+
+    /// <summary>
+    /// 当前显示范围的趋势点，切换时不追加样本。
+    /// </summary>
+    internal IEnumerable<(double Down, double Up)> Rates =>
+        trends.TryGetValue(Selected.Id, out var points) ? points : [];
     #endregion
 
     #region Ctor
@@ -52,32 +75,28 @@ internal sealed class MachineTrafficHistory
         )
             throw new InvalidDataException("整机流量存档无效。");
         if (saved.Date == today)
-        {
             snapshot = saved;
-            Select(saved.Selected, today);
-        }
     }
     #endregion
 
     #region 整机流量归档
-    /// <summary>切换时保留各范围独立累计，跨日丢弃昨天的基数。</summary>
-    /// <param name="choice">全部网卡或一张网卡。</param>
-    /// <param name="date">当前本地日期。</param>
-    internal void Select(NetworkChoice choice, DateOnly date)
+    /// <summary>
+    /// 仅保存查看偏好，不干预正在进行的采样。
+    /// </summary>
+    /// <param name="choice">要查看的分类或单张网卡。</param>
+    internal void Select(NetworkChoice choice)
     {
-        dirty |= date != snapshot.Date || snapshot.Selected != choice;
-        snapshot =
-            date == snapshot.Date ? snapshot with { Selected = choice } : new(date, choice, []);
-        accumulator = new();
-        carry = snapshot.Totals.GetValueOrDefault(choice.Id) ?? new(0, 0, 0, 0, false, 0);
+        dirty |= snapshot.Selected != choice;
+        snapshot = snapshot with { Selected = choice };
     }
 
-    /// <summary>将本次会话增量叠加到固定基数，避免逐次重复累加。</summary>
-    /// <param name="counters">当前范围内的网卡读数。</param>
+    /// <summary>
+    /// 同步更新所有接口和两类汇总，保留旧存档中无法拆分到单卡的分类累计。
+    /// </summary>
+    /// <param name="counters">本轮成功读取的全部网卡。</param>
     /// <param name="time">本地采样时间。</param>
     /// <param name="elapsed">单调计时器读数。</param>
-    /// <returns>当日累计与本次实时速率。</returns>
-    internal TrafficReading Update(
+    internal void Update(
         IReadOnlyList<NetworkCounter> counters,
         DateTimeOffset time,
         TimeSpan elapsed
@@ -85,18 +104,52 @@ internal sealed class MachineTrafficHistory
     {
         var date = DateOnly.FromDateTime(time.DateTime);
         if (snapshot.Date != date)
-            Select(Selected, date);
-        var live = accumulator.Update(counters, time, elapsed);
-        var total = live with
         {
-            Received = carry.Received + live.Received,
-            Sent = carry.Sent + live.Sent,
-            Gaps = carry.Gaps + live.Gaps,
-        };
-        var stored = total with { Download = 0, Upload = 0, HasRate = false };
-        dirty |= snapshot.Totals.GetValueOrDefault(Selected.Id) != stored;
-        snapshot.Totals[Selected.Id] = stored;
-        return total;
+            snapshot = new(date, Selected, []);
+            scopes.Clear();
+            latest.Clear();
+            trends.Clear();
+            dirty = true;
+        }
+
+        var byId = counters.ToDictionary(x => x.Id);
+        UpdateScope("physical", counters.Where(x => x.Physical == true).ToArray());
+        UpdateScope("virtual", counters.Where(x => x.Physical == false).ToArray());
+        foreach (var counter in counters)
+            UpdateScope(counter.Id, [counter]);
+
+        // 断开的网卡也要中断基线，重连后不补算离线期间的流量。
+        foreach (var id in scopes.Keys)
+            if (id != "physical" && id != "virtual" && !byId.ContainsKey(id))
+                UpdateScope(id, []);
+
+        void UpdateScope(string id, IReadOnlyList<NetworkCounter> members)
+        {
+            if (!scopes.TryGetValue(id, out var scope))
+            {
+                scope = (
+                    new TrafficAccumulator(),
+                    snapshot.Totals.GetValueOrDefault(id) ?? new(0, 0, 0, 0, false, 0)
+                );
+                scopes.Add(id, scope);
+                trends.Add(id, new());
+            }
+            var live = scope.Accumulator.Update(members, time, elapsed);
+            var total = live with
+            {
+                Received = scope.Carry.Received + live.Received,
+                Sent = scope.Carry.Sent + live.Sent,
+                Gaps = scope.Carry.Gaps + live.Gaps,
+            };
+            latest[id] = total;
+            var points = trends[id];
+            points.Enqueue(live.HasRate ? (live.Download, live.Upload) : (-1, -1));
+            if (points.Count > 60)
+                points.Dequeue();
+            var stored = total with { Download = 0, Upload = 0, HasRate = false };
+            dirty |= snapshot.Totals.GetValueOrDefault(id) != stored;
+            snapshot.Totals[id] = stored;
+        }
     }
 
     /// <summary>写入并刷新临时文件后替换快照，失败保留待写状态。</summary>

@@ -38,11 +38,6 @@ public sealed class AnalyticsModel : Observable, IDisposable
     private readonly TrafficViewModel machine;
 
     /// <summary>
-    /// 保留最近 60 个网卡速率采样点
-    /// </summary>
-    private readonly Queue<(double Down, double Up)> rates = [];
-
-    /// <summary>
     /// 按软件标识保留最近 60 个进程流量速率采样点
     /// </summary>
     private readonly Dictionary<string, Queue<(double Down, double Up)>> trends = new(
@@ -237,14 +232,14 @@ public sealed class AnalyticsModel : Observable, IDisposable
     /// </summary>
     private void MachineChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(machine.Selected))
-            rates.Clear();
         if (e.PropertyName != nameof(machine.Updated))
             return;
-        var r = machine.Latest;
-        Push(rates, r.HasRate ? (r.Download, r.Upload) : (-1, -1));
+        var rates = machine.Rates.ToArray();
         Curve = TrafficCharts.Trend(rates, 60, true);
-        Scale = FormatBytes(Math.Max(1, rates.Max(x => Math.Max(x.Down, x.Up)))) + "/s";
+        Scale =
+            FormatBytes(
+                Math.Max(1, rates.Select(x => Math.Max(x.Down, x.Up)).DefaultIfEmpty().Max())
+            ) + "/s";
         Notify(nameof(Curve));
         Notify(nameof(Scale));
         var now = DateOnly.FromDateTime(DateTime.Now);
