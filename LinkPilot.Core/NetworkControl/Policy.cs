@@ -29,6 +29,16 @@ public sealed record Configuration
     public Policy? Previous { get; set; }
 
     /// <summary>
+    /// 上次成功切换的配方名称，旧版本未记录此项
+    /// </summary>
+    public string? ActiveRecipe { get; set; }
+
+    /// <summary>
+    /// 按名称保存的独立联网规则快照
+    /// </summary>
+    public Dictionary<string, Policy> Recipes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 最近一次写入配置的时间
     /// </summary>
     public DateTimeOffset SavedAt { get; set; }
@@ -471,6 +481,16 @@ public sealed class ConfigStore
         foreach (var path in config.Manual)
             _ = Policy.Normalize(path);
         ValidatePolicy(config.Desired);
+        if (config.Recipes == null)
+            throw new InvalidDataException("配方列表无效。");
+        var recipes = new Dictionary<string, Policy>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, policy) in config.Recipes)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !recipes.TryAdd(name.Trim(), policy))
+                throw new InvalidDataException("配方名称为空或重复。");
+            ValidatePolicy(policy);
+        }
+        config.Recipes = recipes;
         if (config.Previous != null)
             ValidatePolicy(config.Previous);
         if (config.ExclusiveBaseline != null)

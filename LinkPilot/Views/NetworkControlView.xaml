@@ -223,46 +223,172 @@
                 </WrapPanel>
             </DockPanel>
         </Border>
-        <DockPanel
-            Grid.Row="2"
-            Margin="0,0,0,16"
-            LastChildFill="False">
-            <Button
-                Width="128"
-                BorderBrush="#FF929A"
-                Command="{Binding BlockAll}"
-                Content="⊘ 全部禁止"
-                DockPanel.Dock="Right"
-                Foreground="#FF929A"
-                Style="{StaticResource Ui.Button}" />
-            <WrapPanel>
+        <StackPanel Grid.Row="2">
+            <WrapPanel Margin="0,0,0,12">
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Foreground="#EAF3FF"
+                    Text="规则配方" />
+                <ComboBox
+                    x:Name="RecipePicker"
+                    Width="200"
+                    Height="40"
+                    Margin="12,0,0,0"
+                    AutomationProperties.Name="规则配方"
+                    Foreground="#EAF3FF"
+                    IsEnabled="{Binding CanSelectRecipe}"
+                    ItemsSource="{Binding RecipeNames}"
+                    SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}"
+                    ToolTip="选择后立即切换，未保存的修改将丢失">
+                    <ComboBox.Template>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <ToggleButton
+                                    ClickMode="Press"
+                                    Focusable="False"
+                                    IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border
+                                                x:Name="Frame"
+                                                Background="#14283A"
+                                                BorderBrush="#547693"
+                                                BorderThickness="1"
+                                                CornerRadius="6">
+                                                <Path
+                                                    Margin="0,0,14,0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Data="M0,0 L5,5 L10,0"
+                                                    Stroke="#35BCFF"
+                                                    StrokeThickness="2" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Frame" Property="BorderBrush" Value="#35BCFF" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <TextBlock
+                                    Margin="12,0,36,0"
+                                    VerticalAlignment="Center"
+                                    Foreground="#EAF3FF"
+                                    IsHitTestVisible="False"
+                                    Text="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <Popup
+                                    x:Name="PART_Popup"
+                                    AllowsTransparency="True"
+                                    Focusable="False"
+                                    IsOpen="{TemplateBinding IsDropDownOpen}"
+                                    Placement="Bottom">
+                                    <Border
+                                        Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="280"
+                                        Margin="0,3,0,0"
+                                        Padding="3"
+                                        Background="#14283A"
+                                        BorderBrush="#547693"
+                                        BorderThickness="1"
+                                        CornerRadius="6">
+                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </ControlTemplate>
+                    </ComboBox.Template>
+                    <ComboBox.ItemContainerStyle>
+                        <Style TargetType="ComboBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ComboBoxItem">
+                                        <Border
+                                            x:Name="Row"
+                                            Padding="10,8"
+                                            Background="#14283A"
+                                            CornerRadius="4">
+                                            <TextBlock
+                                                Foreground="#EAF3FF"
+                                                Text="{Binding}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTip="{Binding}" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="#12549B" />
+                                            </Trigger>
+                                            <Trigger Property="IsHighlighted" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="#216492" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ComboBox.ItemContainerStyle>
+                </ComboBox>
                 <Button
-                    Width="120"
-                    Margin="0,0,16,0"
-                    Command="{Binding AllowAll}"
-                    Content="全部允许"
-                    Style="{StaticResource Ui.Button}" />
-                <Button
-                    Width="144"
-                    Margin="0,0,16,0"
-                    Command="{Binding Restore}"
-                    Content="恢复上次配置"
+                    Margin="10,0,0,0"
+                    Command="{Binding CreateRecipe}"
+                    Content="新增配方"
+                    Foreground="#EAF3FF"
                     Style="{StaticResource Ui.Button}"
-                    ToolTip="没有快照时不可恢复"
-                    ToolTipService.ShowOnDisabled="True" />
+                    ToolTip="输入名称后切换到新配方，初始全部允许" />
                 <Button
-                    Command="{Binding ExitExclusive}"
-                    Content="退出独占模式"
+                    Margin="10,0,0,0"
+                    Command="{Binding ApplyRecipe}"
+                    Content="应用配方"
+                    Foreground="#35BCFF"
                     Style="{StaticResource Ui.Button}"
-                    Visibility="{Binding IsExclusive, Converter={StaticResource Ui.Visible}}" />
+                    ToolTip="将当前联网规则保存到所选配方" />
+                <Button
+                    Margin="10,0,0,0"
+                    Command="{Binding DeleteRecipe}"
+                    Content="删除配方"
+                    Foreground="#FF929A"
+                    Style="{StaticResource Ui.Button}"
+                    ToolTip="删除当前配方并切回默认配方" />
+                <TextBlock
+                    Margin="14,0,0,0"
+                    VerticalAlignment="Center"
+                    Foreground="#9CAEC5"
+                    Text="切换立即生效，修改后点击「应用配方」保存。" />
             </WrapPanel>
-            <TextBlock
-                x:Name="NetworkPolicyHint"
-                Margin="24,0,16,0"
-                VerticalAlignment="Center"
-                Foreground="#9CAEC5"
-                Text="未限制仅表示本工具未阻止，仍受系统策略约束。" />
-        </DockPanel>
+            <DockPanel Margin="0,0,0,16" LastChildFill="False">
+                <WrapPanel>
+                    <Button
+                        Width="128"
+                        Margin="0,0,16,0"
+                        Command="{Binding AllowAll}"
+                        Content="全部允许"
+                        Foreground="#EAF3FF"
+                        Style="{StaticResource Ui.Button}" />
+                    <Button
+                        Width="128"
+                        Margin="0,0,16,0"
+                        BorderBrush="#FF929A"
+                        Command="{Binding BlockAll}"
+                        Content="⊘ 全部禁止"
+                        Foreground="#FF929A"
+                        Style="{StaticResource Ui.Button}" />
+                    <Button
+                        Command="{Binding ExitExclusive}"
+                        Content="退出独占模式"
+                        Style="{StaticResource Ui.Button}"
+                        Visibility="{Binding IsExclusive, Converter={StaticResource Ui.Visible}}" />
+                </WrapPanel>
+                <TextBlock
+                    x:Name="NetworkPolicyHint"
+                    Margin="24,0,16,0"
+                    VerticalAlignment="Center"
+                    Foreground="#9CAEC5"
+                    Text="未限制仅表示本工具未阻止，仍受系统策略约束。" />
+            </DockPanel>
+        </StackPanel>
         <Grid Grid.Row="3" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

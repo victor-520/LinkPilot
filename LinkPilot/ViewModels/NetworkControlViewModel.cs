@@ -16,6 +16,11 @@ namespace LinkPilot;
 public sealed class NetworkControlViewModel : Observable, IDisposable
 {
     #region Field
+    /// <summary>
+    /// 首次启动时提供的内置配方
+    /// </summary>
+    private const string DefaultRecipe = "默认";
+
     internal event Action? AppsRebuilt;
 
     /// <summary>
@@ -102,6 +107,48 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
     #endregion
 
     #region Prop
+    /// <summary>
+    /// 可选择的已保存配方名称
+    /// </summary>
+    public ObservableCollection<string> RecipeNames { get; } = [];
+
+    /// <summary>
+    /// 当前成功载入的配方，选择其他名称时立即应用对应快照
+    /// </summary>
+    public string SelectedRecipe
+    {
+        get => configuration.ActiveRecipe ?? DefaultRecipe;
+        set
+        {
+            if (
+                value != null
+                && value != SelectedRecipe
+                && configuration.Recipes.ContainsKey(value)
+            )
+                _ = SwitchRecipeAsync(value);
+        }
+    }
+
+    /// <summary>
+    /// 控制操作期间禁止并发切换配方
+    /// </summary>
+    public bool CanSelectRecipe => !busy && !disposed && configurationHealthy;
+
+    /// <summary>
+    /// 创建全部允许的配方并切换到该配方
+    /// </summary>
+    public ICommand CreateRecipe { get; }
+
+    /// <summary>
+    /// 删除当前配方并切回默认配方
+    /// </summary>
+    public ICommand DeleteRecipe { get; }
+
+    /// <summary>
+    /// 将当前编辑的联网规则保存到所选配方
+    /// </summary>
+    public ICommand ApplyRecipe { get; }
+
     internal string RuleDetails =>
         $"当前生效模式：{Mode}\n已保存模式：{configuration.Desired.Mode}\n已保存软件规则：{configuration.Desired.SoftwareRules.Count}\n旧版按路径阻止：{configuration.Desired.Blocked.Count}\n旧版按路径放行：{configuration.Desired.Allowed.Count}\n\n快照：{(configuration.Previous == null ? "无" : "可恢复")}\n配置：{store.FilePath}\n日志：{OperationLogPath}\n\n软件规则在后续扫描中自动更新已确认归属的组件；更新成功前仍使用上一次已生效成员。旧规则部分允许时，点击允许或禁止可统一整组。\n退出程序会释放动态规则。下次启动完成管理员授权后，LinkPilot 会自动恢复已保存的配置。恢复失败时可点击“应用已保存配置”重试。";
 
@@ -430,6 +477,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
         try
         {
             configuration = store.Load();
+            InitializeRecipes();
         }
         catch (Exception e)
         {
@@ -462,6 +510,15 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             },
             () => !busy && configurationHealthy
         );
+        CreateRecipe = new ActionCommand(
+            async _ => await CreateRecipeAsync(),
+            () => CanSelectRecipe
+        );
+        DeleteRecipe = new ActionCommand(
+            async _ => await DeleteRecipeAsync(),
+            () => CanSelectRecipe && SelectedRecipe != DefaultRecipe
+        );
+        ApplyRecipe = new ActionCommand(_ => SaveRecipe(), () => CanSelectRecipe);
         AllowAll = new ActionCommand(
             async _ => await ApplyAsync(new(), true),
             () => !busy && configurationHealthy
@@ -592,6 +649,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
         if (busy || disposed)
             return;
         busy = true;
+        Notify(nameof(CanSelectRecipe));
         scanning = true;
         scanFailed = false;
         NotifyNetworkEmptyState();
@@ -618,6 +676,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             scanning = false;
             NotifyNetworkEmptyState();
             busy = false;
+            Notify(nameof(CanSelectRecipe));
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -677,6 +736,150 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
     #endregion
 
 
+    #region 配方管理
+    /// <summary>
+    /// 无配方的旧配置将完整联网策略复制到默认配方，已有配方按上次选择恢复
+    /// </summary>
+    private void InitializeRecipes()
+    {
+        var recipes = configuration.Recipes;
+        if (recipes.Count == 0)
+        {
+            recipes.Add(DefaultRecipe, configuration.Desired.Copy());
+            configuration.ActiveRecipe = DefaultRecipe;
+        }
+        else
+            recipes.TryAdd(DefaultRecipe, new Policy());
+        var name = configuration.ActiveRecipe;
+        if (name == null || !recipes.ContainsKey(name))
+        {
+            name = DefaultRecipe;
+            if (!SamePolicy(configuration.Desired, new Policy()))
+            {
+                name = recipes
+                    .FirstOrDefault(pair => SamePolicy(pair.Value, configuration.Desired))
+                    .Key;
+                if (name == null)
+                {
+                    name = "原有规则";
+                    for (var index = 2; recipes.ContainsKey(name); index++)
+                        name = $"原有规则 {index}";
+                    recipes.Add(name, configuration.Desired.Copy());
+                }
+            }
+        }
+        configuration.ActiveRecipe = name;
+        configuration.Desired = recipes[name].Copy();
+        RecipeNames.Add(DefaultRecipe);
+        foreach (var key in recipes.Keys)
+            if (key != DefaultRecipe)
+                RecipeNames.Add(key);
+    }
+
+    /// <summary>
+    /// 输入名称后以空策略创建新配方
+    /// </summary>
+    private async Task CreateRecipeAsync()
+    {
+        var name = Microsoft
+            .VisualBasic.Interaction.InputBox("请输入配方名称，新配方初始为全部允许。", "新增配方")
+            .Trim();
+        if (name.Length == 0)
+            return;
+        if (configuration.Recipes.ContainsKey(name))
+        {
+            MessageBox.Show("该配方名称已存在，请使用其他名称。");
+            return;
+        }
+        await SwitchRecipeAsync(
+            name,
+            new(configuration.Recipes, StringComparer.OrdinalIgnoreCase) { [name] = new Policy() }
+        );
+    }
+
+    /// <summary>
+    /// 删除当前配方时一并切回默认配方
+    /// </summary>
+    private async Task DeleteRecipeAsync()
+    {
+        var name = SelectedRecipe;
+        if (
+            name == DefaultRecipe
+            || MessageBox.Show(
+                $"删除配方“{name}”并切回默认配方？",
+                "删除配方",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question
+            ) != MessageBoxResult.Yes
+        )
+            return;
+        var recipes = new Dictionary<string, Policy>(
+            configuration.Recipes,
+            StringComparer.OrdinalIgnoreCase
+        );
+        recipes.Remove(name);
+        await SwitchRecipeAsync(DefaultRecipe, recipes);
+    }
+
+    /// <summary>
+    /// 切换成功后同步列表，失败时将下拉选择恢复到实际使用的配方
+    /// </summary>
+    /// <param name="name">目标配方名称</param>
+    /// <param name="recipes">新增或删除后的候选配方列表</param>
+    private async Task SwitchRecipeAsync(string name, Dictionary<string, Policy>? recipes = null)
+    {
+        var previous = SelectedRecipe;
+        await (periodicCheck ?? Task.CompletedTask);
+        if (CanSelectRecipe && previous == SelectedRecipe)
+        {
+            var target = (recipes ?? configuration.Recipes)[name].Copy();
+            await ApplyAsync(target, true, recipeName: name, recipes: recipes);
+            if (recipes != null && configuration.Recipes == recipes)
+            {
+                if (!RecipeNames.Contains(name))
+                    RecipeNames.Add(name);
+                if (!recipes.ContainsKey(previous))
+                    RecipeNames.Remove(previous);
+            }
+        }
+        await Dispatcher.Yield(DispatcherPriority.DataBind);
+        if (!disposed)
+        {
+            Notify(nameof(SelectedRecipe));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>
+    /// 仅在用户点击应用配方时提交当前规则的独立副本
+    /// </summary>
+    private void SaveRecipe()
+    {
+        if (!CanSelectRecipe)
+            return;
+        try
+        {
+            var recipes = new Dictionary<string, Policy>(
+                configuration.Recipes,
+                StringComparer.OrdinalIgnoreCase
+            )
+            {
+                [SelectedRecipe] = EditablePolicy.Copy(),
+            };
+            var updated = configuration with { Recipes = recipes };
+            store.Save(updated);
+            configuration = updated;
+            Status = $"已保存配方“{SelectedRecipe}”。";
+        }
+        catch (Exception error)
+        {
+            Status = "保存配方失败。" + error.Message;
+            MessageBox.Show(Status);
+        }
+    }
+    #endregion
+
+
     #region 联网规则与恢复
     /// <summary>
     /// 比较完整规则内容，跳过未变化的配置写入与过滤器替换
@@ -694,8 +897,16 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
     /// <param name="next">候选策略；空值表示应用已保存策略</param>
     /// <param name="global">是否为需要创建恢复快照的全局操作</param>
     /// <param name="automaticRestore">是否为启动时自动恢复</param>
+    /// <param name="recipeName">切换时用于确认和结果提示的配方名称</param>
+    /// <param name="recipes">随配方切换一同提交的候选列表</param>
     /// <returns>表示策略应用和持久化完成的任务</returns>
-    private async Task ApplyAsync(Policy? next, bool global, bool automaticRestore = false)
+    private async Task ApplyAsync(
+        Policy? next,
+        bool global,
+        bool automaticRestore = false,
+        string? recipeName = null,
+        Dictionary<string, Policy>? recipes = null
+    )
     {
         if (busy || disposed)
             return;
@@ -704,7 +915,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             MessageBox.Show("配置文件读取失败，请备份并修复配置后重启。当前禁止写操作。");
             return;
         }
-        if (global)
+        if (global && recipeName == null)
         {
             if (
                 MessageBox.Show(
@@ -724,6 +935,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             active = null;
         var baseline = EditablePolicy;
         busy = true;
+        Notify(nameof(CanSelectRecipe));
         CommandManager.InvalidateRequerySuggested();
         try
         {
@@ -767,13 +979,29 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             if (disposed)
                 return;
             var saved = restoringSaved ? null : configuration.WithPolicy(next, baseline, global);
+            if (recipeName != null && saved != null)
+            {
+                saved.ActiveRecipe = recipeName;
+                saved.Recipes = recipes ?? configuration.Recipes;
+                if (!control.Connected && !next.RequiresControl())
+                {
+                    store.Save(saved);
+                    configuration = saved;
+                    Status = $"已应用配方“{recipeName}”，全部允许。";
+                    return;
+                }
+            }
             var message = await ApplyVerifiedAsync(
                 next,
                 saved,
                 start: next.SoftwareRules.Count == 0
             );
             Status =
-                (restoringSaved ? "已恢复保存的联网规则。" : "已应用并保存联网规则。") + message;
+                (
+                    recipeName != null ? $"已应用配方“{recipeName}”。"
+                    : restoringSaved ? "已恢复保存的联网规则。"
+                    : "已应用并保存联网规则。"
+                ) + message;
         }
         catch (Exception e)
         {
@@ -796,6 +1024,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             if (!disposed)
                 Rebuild();
             busy = false;
+            Notify(nameof(CanSelectRecipe));
             CommandManager.InvalidateRequerySuggested();
         }
     }
