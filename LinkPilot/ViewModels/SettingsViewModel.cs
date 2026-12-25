@@ -1,11 +1,18 @@
 using System.Windows;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 
 namespace LinkPilot;
 
-public sealed class SettingsViewModel : ObservableObject
+public partial class SettingsViewModel : ObservableObject
 {
+    #region 自定义事件
+    private readonly Action<string> reportStatus;
+    #endregion
+
+
     #region Field
     /// <summary>
     /// 保存用户偏好设置的注册表路径
@@ -18,8 +25,8 @@ public sealed class SettingsViewModel : ObservableObject
     private const string AutoMonitorValue = "AutoMonitorSoftwareTraffic";
 
     private readonly SoftwareTrafficViewModel softwareTraffic;
-    private readonly Action<string> reportStatus;
     #endregion
+
 
     #region Prop
     private bool startupSettingsAvailable;
@@ -105,16 +112,30 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
+    [ObservableProperty]
+    private string _operationLogPath;
+
+    [ObservableProperty]
+    private string _configurationFilePath;
     #endregion
+
 
     #region Ctor
     internal SettingsViewModel(
         SoftwareTrafficViewModel softwareTraffic,
+        string configurationDirectory,
+        string operationLogPath,
         Action<string> reportStatus
     )
     {
         this.softwareTraffic = softwareTraffic;
+        this._operationLogPath = operationLogPath;
         this.reportStatus = reportStatus;
+
+        _configurationFilePath = System.IO.Path.Combine(
+            configurationDirectory,
+            "configuration.json"
+        );
         try
         {
             startWithWindows = StartupSettings.IsEnabled();
@@ -142,6 +163,37 @@ public sealed class SettingsViewModel : ObservableObject
                 MessageBoxButton.OK,
                 MessageBoxImage.Error
             );
+        }
+    }
+    #endregion
+
+
+    #region 存储位置
+    [RelayCommand]
+    private void OnOpenFolder(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var directory = System.IO.Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            reportStatus("无法确定存储目录：" + path);
+            return;
+        }
+
+        try
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true }
+            );
+        }
+        catch (Exception error)
+        {
+            var message = "无法打开存储目录：" + error.Message;
+            reportStatus(message);
+            MessageBox.Show(message, "LinkPilot", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
     #endregion

@@ -232,33 +232,6 @@
                         Margin="0,0,0,12"
                         BorderBrush="Transparent"
                         Command="{Binding Navigate}"
-                        CommandParameter="规则管理">
-                        <Button.Content>
-                            <StackPanel Width="130" Orientation="Horizontal">
-                                <TextBlock
-                                    Width="36"
-                                    VerticalAlignment="Center"
-                                    FontFamily="Segoe MDL2 Assets"
-                                    FontSize="17"
-                                    Text="&#xE8FD;" />
-                                <TextBlock Text="规则管理" />
-                            </StackPanel>
-                        </Button.Content>
-                        <Button.Style>
-                            <Style BasedOn="{StaticResource {x:Type Button}}" TargetType="Button">
-                                <Setter Property="Background" Value="Transparent" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Page}" Value="规则管理">
-                                        <Setter Property="Background" Value="#1154A0" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button
-                        Margin="0,0,0,12"
-                        BorderBrush="Transparent"
-                        Command="{Binding Navigate}"
                         CommandParameter="设置">
                         <Button.Content>
                             <StackPanel Width="130" Orientation="Horizontal">
@@ -493,21 +466,6 @@
                     </Style>
                 </local:TrafficStatisticsView.Style>
             </local:TrafficStatisticsView>
-            <local:RuleManagementView
-                x:Name="RuleManagementPage"
-                Grid.Row="2"
-                DataContext="{Binding RuleManagement}">
-                <local:RuleManagementView.Style>
-                    <Style TargetType="{x:Type local:RuleManagementView}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding DataContext.Page, RelativeSource={RelativeSource AncestorType=Window}}" Value="规则管理">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </local:RuleManagementView.Style>
-            </local:RuleManagementView>
             <local:SettingsView
                 x:Name="SettingsPage"
                 Grid.Row="2"

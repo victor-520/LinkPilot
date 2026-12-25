@@ -31,6 +31,36 @@
                     Click="CheckUpdate_Click"
                     Content="检查更新"
                     Style="{StaticResource Ui.Button}" />
+                <TextBlock
+                    Margin="0,28,0,8"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    Text="存储与日志" />
+                <TextBlock Text="配置文件" />
+                <TextBlock
+                    Margin="0,4,0,8"
+                    Foreground="#9CAEC5"
+                    Text="{Binding ConfigurationFilePath}"
+                    TextWrapping="Wrap" />
+                <Button
+                    Margin="0,0,0,20"
+                    HorizontalAlignment="Left"
+                    Command="{Binding OpenFolderCommand}"
+                    CommandParameter="{Binding ConfigurationFilePath}"
+                    Content="打开所在文件夹"
+                    Style="{StaticResource Ui.Button}" />
+                <TextBlock Text="运行日志" />
+                <TextBlock
+                    Margin="0,4,0,8"
+                    Foreground="#9CAEC5"
+                    Text="{Binding OperationLogPath}"
+                    TextWrapping="Wrap" />
+                <Button
+                    HorizontalAlignment="Left"
+                    Command="{Binding OpenFolderCommand}"
+                    CommandParameter="{Binding OperationLogPath}"
+                    Content="打开所在文件夹"
+                    Style="{StaticResource Ui.Button}" />
             </StackPanel>
         </ScrollViewer>
     </Border>

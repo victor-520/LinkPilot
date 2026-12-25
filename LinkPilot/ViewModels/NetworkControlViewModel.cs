@@ -149,9 +149,6 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
     /// </summary>
     public ICommand ApplyRecipe { get; }
 
-    internal string RuleDetails =>
-        $"当前生效模式：{Mode}\n已保存模式：{configuration.Desired.Mode}\n已保存软件规则：{configuration.Desired.SoftwareRules.Count}\n旧版按路径阻止：{configuration.Desired.Blocked.Count}\n旧版按路径放行：{configuration.Desired.Allowed.Count}\n\n快照：{(configuration.Previous == null ? "无" : "可恢复")}\n配置：{store.FilePath}\n日志：{OperationLogPath}\n\n软件规则在后续扫描中自动更新已确认归属的组件；更新成功前仍使用上一次已生效成员。旧规则部分允许时，点击允许或禁止可统一整组。\n退出程序会释放动态规则。下次启动完成管理员授权后，LinkPilot 会自动恢复已保存的配置。恢复失败时可点击“应用已保存配置”重试。";
-
     public TrafficViewModel Traffic { get; }
 
     internal string ConfigurationDirectory => store.DirectoryPath;
@@ -337,11 +334,6 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
             "all" => "全部阻止及例外",
             _ => "自定义规则",
         };
-
-    /// <summary>
-    /// 已保存的软件级规则数量
-    /// </summary>
-    public int SavedRuleCount => configuration.Desired.SoftwareRules.Count;
 
     /// <summary>
     /// 获取或设置软件名称或路径搜索词
@@ -1217,9 +1209,7 @@ public sealed class NetworkControlViewModel : Observable, IDisposable
         Notify(nameof(ControlHint));
         Notify(nameof(HasControlError));
         Notify(nameof(SavedMode));
-        Notify(nameof(SavedRuleCount));
         Notify(nameof(SnapshotState));
-        Notify(nameof(RuleDetails));
     }
 
     /// <summary>

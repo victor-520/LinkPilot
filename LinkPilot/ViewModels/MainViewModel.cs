@@ -336,7 +336,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public NetworkOverviewViewModel Overview { get; }
     public NetworkControlViewModel NetworkControl { get; }
     public TrafficStatisticsViewModel TrafficStatistics { get; }
-    public RuleManagementViewModel RuleManagement { get; }
     public SettingsViewModel Settings { get; }
 
     /// <summary>
@@ -348,7 +347,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             "网络概览" => "实时网速来自所选网卡，软件排行仅统计已监测并确认归属的流量",
             "网络控制" => "按软件统一管理联网权限",
             "流量统计" => "分清采集范围，查看可归属的软件流量",
-            "规则管理" => "核对生效模式、保存配置与恢复入口",
             _ => "管理启动偏好，了解控制范围与限制",
         };
 
@@ -373,8 +371,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         NetworkControl.AppsRebuilt += analytics.ReloadIcons;
         Overview = new(traffic, softwareTraffic, analytics, Navigate);
         TrafficStatistics = new(traffic, softwareTraffic, analytics);
-        RuleManagement = new(NetworkControl);
-        Settings = new(softwareTraffic, status => NetworkControl.Status = status);
+        Settings = new(
+            softwareTraffic,
+            NetworkControl.ConfigurationDirectory,
+            NetworkControl.OperationLogPath,
+            status => NetworkControl.Status = status
+        );
         NetworkControl.StartPeriodicChecks();
     }
     #endregion

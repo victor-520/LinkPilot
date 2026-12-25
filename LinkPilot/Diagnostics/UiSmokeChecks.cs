@@ -425,7 +425,7 @@ internal static class UiSmokeChecks
                 "全部视图检查后无采集或控制会话"
             );
         }
-        foreach (var page in new[] { "规则管理", "设置", "网络控制", "流量统计" })
+        foreach (var page in new[] { "设置", "网络控制", "流量统计" })
         {
             vm.Page = page;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

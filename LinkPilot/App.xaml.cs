@@ -150,9 +150,7 @@ public partial class App : Application
             try
             {
                 List<string> report = [];
-                foreach (
-                    var page in new[] { "网络概览", "网络控制", "流量统计", "规则管理", "设置" }
-                )
+                foreach (var page in new[] { "网络概览", "网络控制", "流量统计", "设置" })
                 {
                     vm.Navigate.Execute(page);
                     await System.Windows.Threading.Dispatcher.Yield(
