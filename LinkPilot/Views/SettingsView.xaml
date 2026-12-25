@@ -15,31 +15,11 @@
                     Foreground="#EAF2FD"
                     IsChecked="{Binding StartWithWindows, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     IsEnabled="{Binding StartupSettingsAvailable}" />
-                <TextBlock
-                    Foreground="{StaticResource MutedBrush}"
-                    LineHeight="26"
-                    Text="默认关闭。开启后，当前用户登录 Windows 时自动打开 LinkPilot；修改立即保存。移动软件目录后，请重新关闭并开启此选项。"
-                    TextWrapping="Wrap" />
                 <CheckBox
                     Margin="0,24,0,12"
                     Content="启动时自动监测软件流量"
                     Foreground="#EAF2FD"
                     IsChecked="{Binding AutoMonitorSoftwareTraffic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock
-                    Foreground="{StaticResource MutedBrush}"
-                    LineHeight="26"
-                    Text="未安装后台服务时，勾选后随界面启动监测，可能需要管理员授权。已安装服务时，界面自动连接服务，退出后继续采集。要暂停采集，请在软件流量页点击“停止监测”。"
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="0,24,0,8"
-                    FontSize="18"
-                    FontWeight="SemiBold"
-                    Text="单实例保护" />
-                <TextBlock
-                    Foreground="{StaticResource MutedBrush}"
-                    LineHeight="26"
-                    Text="同一用户、同一登录会话仅运行一个主界面。重复打开时唤回已有窗口。启动时会尝试恢复已保存的联网限制，需要管理员授权。恢复失败后可在网络控制页重试。"
-                    TextWrapping="Wrap" />
                 <TextBlock
                     Margin="0,24,0,8"
                     FontSize="18"
@@ -51,12 +31,6 @@
                     Click="CheckUpdate_Click"
                     Content="检查更新"
                     Style="{StaticResource Ui.Button}" />
-                <TextBlock
-                    Margin="0,28,0,0"
-                    FontSize="16"
-                    LineHeight="28"
-                    Text="{Binding PageInfo}"
-                    TextWrapping="Wrap" />
             </StackPanel>
         </ScrollViewer>
     </Border>

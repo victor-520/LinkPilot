@@ -26,9 +26,6 @@ public sealed class SettingsViewModel : ObservableObject
     private bool startWithWindows;
     private bool autoMonitorSoftwareTraffic = true;
 
-    public string PageInfo =>
-        "控制范围与限制\n\n一款软件一行，允许、禁止和仅此软件统一控制已确认归属的组件。点击软件左侧箭头展开或折叠组件；扫描安装登记、应用包、服务、进程和保存路径，并定向扫描已配置软件的专属目录，不遍历整块磁盘。\n\n有软件规则的控制会话约每 15 秒扫描一次，新组件在发现并应用成功后继承规则，存在扫描间隔。未登记或归属不明确的程序单独显示，不按名称或进程父子关系强行合并。\n\n管理员控制会话会读取受保护组件；Clash 服务副本经二进制身份确认后与主软件关联。全禁存在放行软件或处于独占时，按服务身份及端口保留 DNS 查询、DHCP 地址获取和续租、系统 HTTP 联网检测，支持网卡断线后的网络恢复；纯全禁仅允许 DHCP 获取和续租 IP 地址，应用仍被阻止，Windows 可能显示“无 Internet 访问”。共享代理、VPN 和其他系统服务仍受限制。允许仅表示本工具未阻止，仍服从系统策略。\n\n实际连接状态尚未采集；进程运行、规则权限和连接状态互不等同。控制新连接，已有连接和第三方驱动行为需单独验收。";
-
     /// <summary>
     /// 当前程序是否能够读取和修改登录启动项
     /// </summary>
