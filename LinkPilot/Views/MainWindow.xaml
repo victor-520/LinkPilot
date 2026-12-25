@@ -359,68 +359,6 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
-            <UniformGrid
-                x:Name="LegacySummary"
-                Grid.Row="1"
-                Margin="0,0,0,22"
-                Columns="4">
-                <UniformGrid.Style>
-                    <Style TargetType="UniformGrid">
-                        <Setter Property="Visibility" Value="Visible" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding Page}" Value="网络控制">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Page}" Value="流量统计">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Page}" Value="网络概览">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </UniformGrid.Style>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock
-                            Foreground="{StaticResource MutedBrush}"
-                            Text="今日整机进程流量"
-                            ToolTip="{Binding TrafficStatistics.SoftwareTraffic.Breakdown}" />
-                        <TextBlock
-                            Margin="0,10,0,0"
-                            FontSize="23"
-                            Text="{Binding TrafficStatistics.SoftwareTraffic.MachineTotal}" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Foreground="{StaticResource MutedBrush}" Text="实时上传 / 下载" />
-                        <TextBlock
-                            Margin="0,10,0,0"
-                            FontSize="16"
-                            Text="{Binding TrafficStatistics.Traffic.Speed}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Foreground="{StaticResource MutedBrush}" Text="已发现软件" />
-                        <TextBlock
-                            Margin="0,10,0,0"
-                            FontSize="23"
-                            Text="{Binding NetworkControl.Count}" />
-                    </StackPanel>
-                </Border>
-                <Border Margin="0" Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Foreground="{StaticResource MutedBrush}" Text="软件运行状态" />
-                        <TextBlock
-                            Margin="0,10,0,0"
-                            FontSize="23"
-                            Text="{Binding NetworkControl.RunningCount}" />
-                    </StackPanel>
-                </Border>
-            </UniformGrid>
             <local:NetworkOverviewView
                 x:Name="NetworkOverviewPage"
                 Grid.Row="2"
