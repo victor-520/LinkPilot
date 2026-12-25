@@ -206,6 +206,28 @@ internal static class NetworkRecoveryChecks
             "纯全禁、自定义与独占模式不附加 IPv6 发现例外"
         );
         Require(
+            !Wfp.SystemDhcpFilters(new Policy { Blocked = [target] }.Plan(), system).Any(),
+            "自定义阻止规则不添加 System 例外"
+        );
+        foreach (var plans in policies.Select(p => p.Plan()).Append(blocked))
+        {
+            var dhcp = Wfp.SystemDhcpFilters(plans, system).ToArray();
+            Require(
+                dhcp.Length == 4
+                    && new[] { ipv4, ipv6, inbound4, inbound6 }.All(layer =>
+                    {
+                        var conditions = dhcp.Single(item => item.Layer == layer).Conditions;
+                        var v4 = layer == ipv4 || layer == inbound4;
+                        return conditions.Length == 4
+                            && conditions[0].Value.Pointer == system
+                            && conditions[1].Value.UInt8 == 17
+                            && conditions[2].Value.UInt16 == (v4 ? 67 : 547)
+                            && conditions[3].Value.UInt16 == (v4 ? 68 : 546);
+                    }),
+                "System 仅补充双栈 DHCP 客户端端口对"
+            );
+        }
+        Require(
             blocked.Count == 3
                 && blocked.Contains(new RulePlan(null, false))
                 && blocked.Any(x => x.Permit && !x.DnsOnly && x.Support == NetworkSupport.DhcpV4)

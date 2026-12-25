@@ -96,6 +96,54 @@ public sealed class Wfp : IDisposable
 
     #region WFP 过滤器构造与应用
     /// <summary>
+    /// 为归属 System 的地址获取流量补充与现有 DHCP 计划同方向、同端口的例外
+    /// </summary>
+    /// <param name="plans">当前策略的规则计划</param>
+    /// <param name="systemBlob">System 应用标识</param>
+    /// <returns>按地址族区分的过滤层和匹配条件</returns>
+    public static IEnumerable<(Guid Layer, Condition[] Conditions)> SystemDhcpFilters(
+        IReadOnlyList<RulePlan> plans,
+        IntPtr systemBlob
+    )
+    {
+        if (systemBlob == IntPtr.Zero)
+            throw new ArgumentException("缺少 System 应用标识。", nameof(systemBlob));
+        foreach (var plan in plans)
+        {
+            if (
+                !plan.Permit || plan.Support is not (NetworkSupport.DhcpV4 or NetworkSupport.DhcpV6)
+            )
+                continue;
+            var ports = SupportDefinition(plan.Support);
+            Condition[] conditions =
+            [
+                new()
+                {
+                    Key = AppId,
+                    Value = new() { Type = 12, Pointer = systemBlob },
+                },
+                new()
+                {
+                    Key = new("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7"),
+                    Value = new() { Type = 1, UInt8 = ports.Protocol },
+                },
+                new()
+                {
+                    Key = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"),
+                    Value = new() { Type = 2, UInt16 = ports.RemotePort },
+                },
+                new()
+                {
+                    Key = new("0c1ba1af-5765-453f-af22-a8f791ac775b"),
+                    Value = new() { Type = 2, UInt16 = ports.LocalPort },
+                },
+            ];
+            foreach (var layer in FilterLayers(plan))
+                yield return (layer, conditions);
+        }
+    }
+
+    /// <summary>
     /// 将系统例外展开为按服务身份隔离的规则，兼容联网检测服务直接发起的 DNS 查询
     /// </summary>
     /// <param name="mode">生成过滤计划的策略模式</param>
@@ -487,7 +535,7 @@ public sealed class Wfp : IDisposable
                         Marshal.FreeHGlobal(descriptorData);
                 }
             }
-            if (policy.Mode == "all" && plans.Any(p => p.DnsOnly))
+            if (plans.Any(p => p.Support is NetworkSupport.DhcpV4 or NetworkSupport.DhcpV6))
             {
                 const string system = "System";
                 var data = Marshal.StringToHGlobalUni(system);
@@ -502,7 +550,10 @@ public sealed class Wfp : IDisposable
                         false
                     );
                     var size = Marshal.SizeOf<Condition>();
-                    foreach (var (layer, conditions) in DiscoveryFilters(policy.Mode, plans, app))
+                    foreach (
+                        var (layer, conditions) in DiscoveryFilters(policy.Mode, plans, app)
+                            .Concat(SystemDhcpFilters(plans, app))
+                    )
                     {
                         buffer = Marshal.AllocHGlobal(size * conditions.Length);
                         for (var i = 0; i < conditions.Length; i++)
@@ -518,7 +569,10 @@ public sealed class Wfp : IDisposable
                             buffer,
                             (uint)conditions.Length
                         );
-                        filter.Display.Name = "LinkPilot: IPv6 neighbor discovery";
+                        filter.Display.Name =
+                            conditions[1].Value.UInt8 == 17
+                                ? "LinkPilot: System DHCP"
+                                : "LinkPilot: IPv6 neighbor discovery";
                         Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out var id));
                         next.Add(id);
                         Marshal.FreeHGlobal(buffer);

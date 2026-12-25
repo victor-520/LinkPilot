@@ -75,6 +75,12 @@ public partial class App : Application
             : new MainViewModel();
         var window = new MainWindow { DataContext = vm };
         MainWindow = window;
+        if (!e.Args.Any(arg => arg.StartsWith("--", StringComparison.Ordinal)))
+        {
+            var stop = new CancellationTokenSource();
+            window.Closed += (_, _) => stop.Cancel();
+            _ = NetworkRecoveryLog.ObserveAsync(() => vm.NetworkControl.Mode, stop.Token);
+        }
         window.Closed += (_, _) => vm.Dispose();
         window.Show();
         instance.Listen(() =>
